@@ -89,8 +89,27 @@ namespace SlimeRancherMultiplayer
             var crop = (SpawnResource.Id)frame.Crop;
             uint previous = UpgradesOf(plot);
             if (plot.typeId == kind && previous == frame.Upgrades && plot.attachedId == crop) return true;
+            var current = Current(plot);
+            // InstantiatePlot clears every slot and rebuilds the feeders. For
+            // additive upgrades apply only the new components, as vanilla does.
+            if (current != null && plot.typeId == kind && plot.attachedId == crop &&
+                (previous & frame.Upgrades) == previous)
+            {
+                var added = new List<LandPlot.Upgrade>();
+                for (int i=1; i<=(int)LandPlot.Upgrade.DELUXE_COOP; i++)
+                    if ((frame.Upgrades & (1u<<i))!=0 && (previous & (1u<<i))==0)
+                        added.Add((LandPlot.Upgrade)i);
+                plot.upgrades.UnionWith(added);
+                AccessTools.Method(typeof(LandPlot),"ApplyUpgrades").Invoke(current,new object[] { added });
+                foreach (var ui in Object.FindObjectsOfType<LandPlotUI>())
+                    if (RanchWorldSync.GetPlot(ui) == current) ui.RebuildUI();
+                return true;
+            }
             GameObject prefab = GameContext.Instance.LookupDirector.GetPlotPrefab(kind);
             if (prefab == null) return false;
+            if (current != null)
+                foreach (var ui in Object.FindObjectsOfType<LandPlotUI>())
+                    if (RanchWorldSync.GetPlot(ui) == current) ui.Close();
             plot.InstantiatePlot(prefab, expectingPush: true);
             plot.Init();
             plot.attachedId = crop;
@@ -105,7 +124,13 @@ namespace SlimeRancherMultiplayer
             return ((ulong)type << 40) | ((ulong)crop << 32) | upgrades;
         }
 
-        private static uint UpgradesOf(LandPlotModel plot)
+        internal static LandPlot Current(LandPlotModel model)
+        {
+            var root = model == null ? null : (GameObject)PlotObject.GetValue(model);
+            return root == null ? null : root.GetComponentInChildren<LandPlot>();
+        }
+
+        internal static uint UpgradesOf(LandPlotModel plot)
         {
             uint mask = 0;
             foreach (LandPlot.Upgrade upgrade in plot.upgrades)

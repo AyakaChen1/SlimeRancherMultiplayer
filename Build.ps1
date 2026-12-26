@@ -44,6 +44,23 @@ $flags += @($sources | ForEach-Object { $_.FullName })
 if ($PairTest) {
     $flags += '/define:SRMP_PAIR_TEST'
     $flags += (Join-Path $PSScriptRoot 'Tests/PairProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/SystemsProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/EconomyProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/DoorProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/DroneProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Science07Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/ExtractorE2EProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/DepotSnareE2EProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/ToyE2EProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/SpecialQuest08Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Ecology08Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Zone08Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Decorizer08Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/DepotSnare08PairProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Adventure08Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/PlayerSafety08Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/TempAmmo08Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/SaveReliability08Probe.cs')
 }
 & $compiler @flags
 if ($LASTEXITCODE -ne 0) { throw "Mod compilation failed ($LASTEXITCODE)." }

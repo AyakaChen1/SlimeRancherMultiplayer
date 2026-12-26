@@ -22,7 +22,16 @@ namespace SlimeRancherMultiplayer
         internal const ushort LoopbackPort = 4333;
         private const ulong LoopbackHost = 1;
         internal bool IsLoopback { get; private set; }
-        internal ulong LocalPlayerId { get { return IsLoopback ? (IsListening ? LoopbackHost : 0) : SteamUser.GetSteamID().m_SteamID; } }
+        internal ulong LocalPlayerId
+        {
+            get
+            {
+#if SRMP_PAIR_TEST
+                if (probeSend != null) return IsListening ? 1UL : 2UL;
+#endif
+                return IsLoopback ? (IsListening ? LoopbackHost : 0) : SteamUser.GetSteamID().m_SteamID;
+            }
+        }
         internal int ConnectedCount { get { return connected.Count; } }
 
         internal string PlayerName(ulong id)
@@ -96,6 +105,9 @@ namespace SlimeRancherMultiplayer
         {
             get
             {
+#if SRMP_PAIR_TEST
+                if (probeSend != null) return 1;
+#endif
                 if(!IsListening)foreach(var pair in peers)if(connected.Contains(pair.Key))return pair.Value.m_SteamID;
                 return 0;
             }
@@ -113,6 +125,7 @@ namespace SlimeRancherMultiplayer
 
         internal event Action<ulong, TeamFrame> TeamReceived;
         internal event Action<ulong, WorldSyncFrame> WorldSyncReceived;
+        internal event Action<ulong, CoopFrame> CoopReceived;
         internal void SendTeam(TeamFrame frame, ulong to = 0)
         {
             if (to != 0) SendTo(to, frame.Encode(), true);
@@ -138,6 +151,9 @@ namespace SlimeRancherMultiplayer
 
         private void SendTo(ulong steamId, byte[] packet, bool reliable)
         {
+#if SRMP_PAIR_TEST
+            if (probeSend != null) { if (steamId == (IsListening ? 2UL : 1UL)) probeSend(packet); return; }
+#endif
             foreach (var peer in peers)
             {
                 if (peer.Value.m_SteamID != steamId || !connected.Contains(peer.Key)) continue;
@@ -149,6 +165,9 @@ namespace SlimeRancherMultiplayer
         internal void SendWorld(WorldFrame frame)
         {
             byte[] data = WorldFrame.Encode(frame);
+#if SRMP_PAIR_TEST
+            if (probeSend != null) { if (frame.Player != (IsListening ? 2UL : 1UL)) probeSend(data); return; }
+#endif
             foreach (var peer in peers)
                 if (connected.Contains(peer.Key) && peer.Value.m_SteamID != frame.Player)
                     TrySend(peer.Key, data, frame.Kind != WorldMessage.Pose && frame.Kind != WorldMessage.Pull);
@@ -164,6 +183,20 @@ namespace SlimeRancherMultiplayer
             return false;
         }
 
+#if SRMP_PAIR_TEST
+        private readonly Action<byte[]> probeSend;
+        internal SteamPeerConnections(bool host, Action<byte[]> send)
+        {
+            probeSend = send;
+            if (host) listener = new HSteamListenSocket(1);
+        }
+        internal void ProbePacket(byte[] packet)
+        {
+            CoopFrame f;
+            if (!CoopFrame.TryDecode(packet, IsListening, out f)) throw new InvalidOperationException("bad coop packet");
+            CoopReceived(IsListening ? 2UL : 1UL, f);
+        }
+#endif
         internal SteamPeerConnections()
         {
             changes = Callback<SteamNetConnectionStatusChangedCallback_t>.Create(OnConnectionChanged);
@@ -260,6 +293,14 @@ namespace SlimeRancherMultiplayer
                     {
                         byte[] message = SteamMessages.ReadAndRelease(received[i]);
                         if (!allowed || message == null || message.Length == 0) { PacketErrors++; continue; }
+                        if (message[0] == CoopFrame.Kind)
+                        {
+                            CoopFrame cue;
+                            if (CoopReceived != null && CoopFrame.TryDecode(message, IsListening, out cue))
+                                CoopReceived(peer.Value.m_SteamID, cue);
+                            else PacketErrors++;
+                            continue;
+                        }
                         if (message[0] == WorldSyncFrame.Kind)
                         {
                             WorldSyncFrame sync;
@@ -330,6 +371,9 @@ namespace SlimeRancherMultiplayer
 
         private void Broadcast(byte[] message)
         {
+#if SRMP_PAIR_TEST
+            if (probeSend != null) { probeSend(message); return; }
+#endif
             foreach (var peer in peers)
                 if (connected.Contains(peer.Key)) TrySend(peer.Key, message);
         }

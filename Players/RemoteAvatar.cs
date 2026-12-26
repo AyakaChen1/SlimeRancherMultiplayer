@@ -11,6 +11,7 @@ namespace SlimeRancherMultiplayer
         private readonly AvatarMotion motion;
         internal readonly string Name;
         internal readonly CapsuleCollider Hitbox;
+        internal readonly GuestSpawns Spawns;
         internal byte Region { get; private set; }
         internal bool Here
         {
@@ -18,6 +19,7 @@ namespace SlimeRancherMultiplayer
         }
         internal void SetNearby(bool show)
         {
+            if (!show) Spawns.Leave();
             if(root!=null && root.activeSelf!=show)root.SetActive(show);
         }
         private Vector3 destination;
@@ -35,6 +37,7 @@ namespace SlimeRancherMultiplayer
             Name=name;
             motion = BuildRancher();
             Hitbox=Contact.Rancher(root);
+            Spawns = new GuestSpawns(this);
             var tag = new GameObject("Steam name");
             tag.transform.SetParent(root.transform, false);
             tag.transform.localPosition = Vector3.up * 2.28f;

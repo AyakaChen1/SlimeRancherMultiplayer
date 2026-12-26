@@ -7,9 +7,18 @@ namespace SlimeRancherMultiplayer
     {
         internal long Id;
         internal short Species;
-        internal byte Expression, ContactDamage;
+        internal byte Expression;
+        // Species determines the meaning of this byte. Produce never deals
+        // contact damage, so it can carry its size without enlarging a packet.
+        internal byte SpeciesValue;
+        internal byte ContactDamage { get { return SpeciesValue; } set { SpeciesValue = value; } }
+        internal float ProduceScale
+        {
+            get { return SpeciesValue / 64f; }
+            set { SpeciesValue = (byte)Math.Max(1, Math.Min(255, (int)Math.Round(value * 64f))); }
+        }
         internal byte[] RigPose;
-        internal bool PullBlocked;
+        internal bool PullBlocked, HeldByYou;
         internal float X, Y, Z, Yaw, Pitch, Roll, VX, VY, VZ;
     }
 
@@ -17,11 +26,11 @@ namespace SlimeRancherMultiplayer
     {
         internal const byte Kind = 5;
         internal const int BatchSize = 12;
-        internal const int MaxParts = 16;
+        internal const int MaxParts = 32;
         internal const int RigsPerPacket = 6;
 
         // A short packet can leave up to six slots unused. Reserve that space
-        // before capture so even the densest snapshot fits the four-bit part index.
+        // before capture so even the densest snapshot fits the five-bit part index.
         internal static int RigBudget(int actorCount)
         {
             int spare = Math.Max(0, Capacity - actorCount);
@@ -47,6 +56,7 @@ namespace SlimeRancherMultiplayer
             return parts;
         }
         internal const int Capacity = BatchSize * MaxParts;
+        internal static bool NeedsDelivery(byte[] packet) { return (packet[18] & 128) != 0; }
         private const int HeaderSize = 20;
         private const int RecordSize = 32;
         internal const int RigBoneCount = 12;
@@ -70,8 +80,8 @@ namespace SlimeRancherMultiplayer
                 writer.Write(session);
                 writer.Write(sequence);
                 writer.Write(stamp);
-                // Low nibble is the chunk index (0..15). High nibble identifies the world.
-                writer.Write((byte)(part | (region<<4)));
+                // Three bits cover world groups 0..4, five bits cover chunks 0..31.
+                writer.Write((byte)(part | (region<<5)));
                 writer.Write((byte)(parts | (delta ? 64 : 0) | (reliable ? 128 : 0)));
                 writer.Write((byte)count);
                 for (int i = first; i < first + count; i++)
@@ -83,8 +93,8 @@ namespace SlimeRancherMultiplayer
                     writer.Write(entry.Y);
                     writer.Write(entry.Z);
                     writer.Write((ushort)Math.Round(((entry.Yaw+360f)%360f)*65535.0/360.0));
-                    writer.Write((byte)(entry.Expression | (entry.PullBlocked ? 128 : 0)));
-                    writer.Write(entry.ContactDamage);
+                    writer.Write((byte)(entry.Expression | (entry.PullBlocked ? 128 : 0) | (entry.HeldByYou ? 64 : 0)));
+                    writer.Write(entry.SpeciesValue);
                     writer.Write((byte)(entry.Pitch * 255 / 360));
                     writer.Write((byte)(entry.Roll * 255 / 360));
                     writer.Write(Speed(entry.VX));
@@ -108,8 +118,8 @@ namespace SlimeRancherMultiplayer
                 ulong session = reader.ReadUInt64();
                 uint sequence = reader.ReadUInt32(), stamp = reader.ReadUInt32();
                 int part = reader.ReadByte(), parts = reader.ReadByte(), count = reader.ReadByte();
-                byte region=(byte)(part>>4);
-                part &= 15;
+                byte region=(byte)(part>>5);
+                part &= 31;
                 if(region>4)return false;
                 bool reliable = (parts & 128) != 0;
                 bool delta = (parts & 64) != 0;
@@ -124,7 +134,7 @@ namespace SlimeRancherMultiplayer
                     if (reader.BaseStream.Position + RecordSize > reader.BaseStream.Length) return false;
                     var state = new EntityState { Id = reader.ReadInt64(), Species = reader.ReadInt16(),
                         X = reader.ReadSingle(), Y = reader.ReadSingle(), Z = reader.ReadSingle(), Yaw = reader.ReadUInt16()*(360f/65535), Expression=reader.ReadByte(),
-                        ContactDamage=reader.ReadByte(), Pitch = reader.ReadByte() * (360f / 255), Roll = reader.ReadByte() * (360f / 255),
+                        SpeciesValue=reader.ReadByte(), Pitch = reader.ReadByte() * (360f / 255), Roll = reader.ReadByte() * (360f / 255),
                         VX = reader.ReadSByte() / 4f, VY = reader.ReadSByte() / 4f, VZ = reader.ReadSByte() / 4f };
                     byte rig = reader.ReadByte();
                     if (rig > 1 || (rig == 1 && reader.BaseStream.Position + RigPoseSize > reader.BaseStream.Length)) return false;
@@ -134,7 +144,8 @@ namespace SlimeRancherMultiplayer
                         state.RigPose = reader.ReadBytes(RigPoseSize);
                     }
                     state.PullBlocked=(state.Expression&128)!=0;
-                    state.Expression&=127;
+                    state.HeldByYou=(state.Expression&64)!=0;
+                    state.Expression&=63;
                     if (!IsValid(state)) return false;
                     records[i] = state;
                 }

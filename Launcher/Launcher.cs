@@ -25,6 +25,7 @@ internal static partial class Launcher
     private const string OriginalAssembly = Managed + "/Assembly-CSharp_old.dll";
     private const string Mod = "SRML/Mods/SlimeRancherMultiplayer";
 
+#if !DUO
     [STAThread]
     private static int Main(string[] args)
     {
@@ -60,6 +61,7 @@ internal static partial class Launcher
         return 0;
     }
 
+#endif
     private static int Run(string cache, string mode, Action<string> status)
     {
         using (var mutex = new Mutex(false, "Local\\SlimeRancherMultiplayerLauncher"))
@@ -94,6 +96,9 @@ internal static partial class Launcher
                 }
 
                 var library = new Library(cache);
+#if DUO
+                library.Safe = true;
+#endif
                 string pack = library.Apply(destination);
                 if (mode == "--prepare-only") return 0;
                 EnsureSteam(steam, status);
@@ -234,12 +239,18 @@ internal static partial class Launcher
         if (!File.Exists(saved) || Hash(saved) != LoaderZipHash)
         {
             string temporary = Path.Combine(scratch, "download.zip");
+#if DUO
+            using (Stream input = Assembly.GetExecutingAssembly().GetManifestResourceStream("srml.zip"))
+            using (Stream output = File.Create(temporary))
+                input.CopyTo(output);
+#else
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             using (var client = new WebClient())
             {
                 client.Headers[HttpRequestHeader.UserAgent] = "SlimeRancherMultiplayer/" + CloudUpdate.Current;
                 client.DownloadFile(LoaderUrl, temporary);
             }
+#endif
             if (Hash(temporary) != LoaderZipHash) throw new IOException("Загруженный архив SRML не прошёл проверку SHA-256.");
             File.Copy(temporary, saved, true);
         }

@@ -3,7 +3,7 @@ using UnityEngine;
 namespace SlimeRancherMultiplayer
 {
     // Authoritative host-side nozzle grip for guest-held Largos, Crates, Toys, Tarr, and Kookadoba Balls.
-    // Uses Vacuumable.hold() so slime AI, gravity, and biting pause cleanly just like the host's WeaponVacuum.
+    // Use the native hold state for physics and attacks. RanchTargets routes bites to the holder.
     internal sealed class GuestLargoGrip : MonoBehaviour
     {
         private RemoteAvatar owner;
@@ -13,6 +13,7 @@ namespace SlimeRancherMultiplayer
         private float holdDist = 1.75f;
         private bool holding;
         private bool faceOwner;
+        internal RemoteAvatar Holder { get { return holding ? owner : null; } }
 
         internal bool IsOwnedBy(RemoteAvatar player)
         {
@@ -26,7 +27,7 @@ namespace SlimeRancherMultiplayer
             owner = player;
             body = target;
             vac = vacuum;
-            until = Time.realtimeSinceStartup + .30f;
+            until = Time.realtimeSinceStartup + .65f;
 
             var ident = target != null ? target.GetComponent<Identifiable>() : null;
             faceOwner = ident != null && Identifiable.IsSlime(ident.id);
@@ -85,7 +86,10 @@ namespace SlimeRancherMultiplayer
         {
             if (!holding) return;
             holding = false;
-            if (vac != null) vac.release();
+            // Scene teardown can destroy the local camera before remote actors.
+            var scene = SceneContext.Instance;
+            if (vac != null && scene != null && scene.Player != null &&
+                scene.Player.GetComponentInChildren<WeaponVacuum>() != null) vac.release();
         }
 
         private Vector3 ComputeAnchor()
@@ -111,7 +115,7 @@ namespace SlimeRancherMultiplayer
         private void FixedUpdate()
         {
             if (owner == null || body == null || vac == null || body.isKinematic ||
-                Time.realtimeSinceStartup >= until || !owner.Here || vac.isCaptive() ||
+                Time.realtimeSinceStartup >= until || !owner.Here || owner.Hitbox == null || vac.isCaptive() ||
                 (!holding && vac.isHeld()))
             {
                 Destroy(this);

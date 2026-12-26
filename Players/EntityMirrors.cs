@@ -13,6 +13,7 @@ namespace SlimeRancherMultiplayer
             internal ActorModel Actor;
             internal Transform Transform;
             internal float Distance;
+            internal float Priority;
         }
 
         private sealed class Mirror
@@ -36,7 +37,7 @@ namespace SlimeRancherMultiplayer
             internal bool Slime, Bird, Large, PullBlocked;
             internal SlimeSounds Sounds;
             internal byte Expression;
-            internal float NextSound;
+            internal float NextSound, CueUntil;
             internal float LastUpdate;
             internal bool HasUpdate;
             internal DamagePlayerOnTouch Touch;
@@ -63,6 +64,11 @@ namespace SlimeRancherMultiplayer
             internal void Render(float now, float dt, Vector3 listener, Transform cam, long activeHeldId)
             {
                 if (Root==null) return;
+                if (CueUntil > 0 && now >= CueUntil)
+                {
+                    CueUntil = 0;
+                    Visual.SetExpression(Expression);
+                }
                 Vector3 point;
                 Quaternion facing;
                 Vector3 velocity;
@@ -337,7 +343,6 @@ namespace SlimeRancherMultiplayer
             return vacuum.enabled && vacuum.canCapture();
         }
 
-        private const float InterestDistanceSquared = 2500f;
         private readonly List<Candidate> nearby = new List<Candidate>();
         private readonly int[] packetOffsets = new int[EntityFrame.MaxParts + 1];
         private readonly EntityState[] records = new EntityState[EntityFrame.Capacity];
@@ -346,20 +351,27 @@ namespace SlimeRancherMultiplayer
         private readonly Dictionary<ulong, ReplicationWindow> windows = new Dictionary<ulong, ReplicationWindow>();
         private static readonly CaptureGate captures = new CaptureGate();
         internal void Forget(ulong player) { windows.Remove(player); }
-        // A reliable pickup can overtake older unreliable snapshots.
-        private readonly Dictionary<long,float> captured = new Dictionary<long,float>();
+        // A reliable pickup can overtake several old snapshots. Retain the
+        // claim until a complete host list confirms that the item is gone.
+        private readonly HashSet<long> captured = new HashSet<long>();
+        private readonly HashSet<long> members = new HashSet<long>();
         private readonly List<long> removed = new List<long>();
-        private readonly HashSet<GameObject> suppressed=new HashSet<GameObject>();
-        private readonly List<GameObject> restore=new List<GameObject>();
+        private readonly GuestWorld guestWorld = new GuestWorld();
+        internal bool IsGuestWorld { get { return guestWorld.Active; } }
+        internal void BeginGuestWorld(SceneContext scene) { if (!TestHostScene) guestWorld.Begin(scene); }
         private EntityAssembly assembler = new EntityAssembly();
         private float lastSnapshot;
-        private float nextVisibilityRefresh;
         internal bool TestHostScene;
 #if SRMP_PAIR_TEST
         internal bool HasActor(long id)
         {
             Mirror actor;
             return mirrors.TryGetValue(id,out actor) && actor.Root!=null && actor.Root.activeInHierarchy;
+        }
+        internal float ProbeScale(long id)
+        {
+            var actor = mirrors[id];
+            return actor.Root.transform.localScale.x * actor.Visual.SourceScale;
         }
 #endif
         internal bool HasSnapshot { get { return lastSnapshot > 0; } }
@@ -391,6 +403,8 @@ namespace SlimeRancherMultiplayer
         private readonly float[] pullScores = new float[PullLimit];
         internal long ActiveHeldLarge { get; private set; }
         internal float ActiveHeldUntil { get; private set; }
+        private long confirmedHold;
+        internal bool HoldingConfirmed { get { return confirmedHold != 0 && confirmedHold == ActiveHeldLarge; } }
 
         internal int FindPullTargets(Ammo ammo, Ray aim, long[] targets)
         {
@@ -406,7 +420,7 @@ namespace SlimeRancherMultiplayer
                     targets[0] = ActiveHeldLarge;
                     return 1;
                 }
-                ActiveHeldLarge = 0;
+                EndLocalHold(ActiveHeldLarge);
             }
             foreach (var pair in mirrors)
             {
@@ -423,7 +437,8 @@ namespace SlimeRancherMultiplayer
                     return 1;
                 }
                 float score = AimScore(aim,position,pulling,large);
-                if (float.IsInfinity(score) || (!large && !ammo.CouldAddToSlot(kind))) continue;
+                if (float.IsInfinity(score)) continue;
+                if (!large && !ammo.CouldAddToSlot(kind)) score += .35f;
                 if (pulling) score *= .7f;
                 int index=count;
                 while (index>0 && score<pullScores[index-1]) index--;
@@ -494,7 +509,7 @@ namespace SlimeRancherMultiplayer
             var vacuumable = actor.GetComponent<Vacuumable>();
             var body = actor.GetComponent<Rigidbody>();
             bool large = IsHoldableLarge(model.ident) || (vacuumable != null && vacuumable.size != Vacuumable.Size.NORMAL);
-            if (!CanBePulled(actor, model, vacuumable, body, requester) || (!large && bag != null && !bag.CanTake(model.ident))) return false;
+            if (!CanBePulled(actor, model, vacuumable, body, requester)) return false;
             if (large && (requester == null || body.isKinematic)) return false;
             Vector3 from = start + Vector3.up * (requester == null ? 1.1f : 1.55f);
             Vector3 point = actor.position;
@@ -534,7 +549,7 @@ namespace SlimeRancherMultiplayer
                 harvestRequests[vacuumable] = Time.realtimeSinceStartup + .25f;
                 return true;
             }
-            if (movement.sqrMagnitude <= 5.29f && bag != null)
+            if (movement.sqrMagnitude <= 5.29f && bag != null && bag.CanTake(model.ident))
             {
                 if (!captures.Reserve(target, Time.frameCount) || !bag.Claim(target, model.ident)) return false;
                 vacuumPulls.Remove(body);
@@ -623,8 +638,13 @@ namespace SlimeRancherMultiplayer
 
         internal void BuildSnapshot(SceneContext scene, ulong session, ulong recipient, Vector3 around, Action<byte[]> send, bool reliable=false, RemoteAvatar recipientAvatar=null)
         {
-            FindNearby(scene, around);
-            nearby.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            ReplicationWindow window;
+            if (!windows.TryGetValue(recipient,out window)) windows.Add(recipient,window=new ReplicationWindow());
+            FindNearby(scene, around, window);
+            nearby.Sort((a, b) => {
+                int order = a.Priority.CompareTo(b.Priority);
+                return order != 0 ? order : a.Actor.actorId.CompareTo(b.Actor.actorId);
+            });
             int count = 0;
             int rigCount = 0;
             int rigBudget = EntityFrame.RigBudget(nearby.Count);
@@ -637,10 +657,19 @@ namespace SlimeRancherMultiplayer
                 var entry = new EntityState { Id = candidate.Actor.actorId, Species = (short)candidate.Actor.ident,
                     X = position.x, Y = position.y, Z = position.z, Yaw = angles.y, Pitch = angles.x, Roll = angles.z, VX = speed.x, VY = speed.y, VZ = speed.z };
                 entry.PullBlocked = !CanBePulled(candidate.Transform, candidate.Actor, candidate.Transform.GetComponent<Vacuumable>(), body, recipientAvatar);
+                if (recipientAvatar != null && IsHoldableLarge(candidate.Actor.ident))
+                {
+                    var grip = candidate.Transform.GetComponent<GuestLargoGrip>();
+                    entry.HeldByYou = grip != null && grip.Holder == recipientAvatar;
+                }
                 if(Identifiable.IsSlime(candidate.Actor.ident))
                 {
                     var app=candidate.Transform.GetComponentInChildren<SlimeAppearanceApplicator>();
-                    if(app!=null && (int)app.SlimeExpression<=20)entry.Expression=(byte)app.SlimeExpression;
+                    if (app != null)
+                    {
+                        var expression = SlimeExpressions.Read(app);
+                        if ((uint)expression <= 20) entry.Expression = (byte)expression;
+                    }
                     if (app != null && rigCount < rigBudget && candidate.Distance <= 256f)
                     {
                         entry.RigPose = SlimeReplicaRig.Capture(candidate.Transform, app);
@@ -657,12 +686,15 @@ namespace SlimeRancherMultiplayer
                         entry.Expression = (byte)(8 | (bird.GetBool("grounded") ? 1 : 0) |
                             (bird.GetBool("walk") ? 2 : 0) | (bird.GetBool("peck") ? 4 : 0));
                 }
+                else if (candidate.Actor is ProduceModel)
+                {
+                    // ResourceCycle changes the root scale as produce ripens.
+                    entry.ProduceScale = Mathf.Abs(candidate.Transform.lossyScale.x);
+                }
                 if (!EntityFrame.IsValid(entry)) continue;
                 records[count++] = entry;
                 if (count >= records.Length) break;
             }
-            ReplicationWindow window;
-            if (!windows.TryGetValue(recipient,out window)) windows.Add(recipient,window=new ReplicationWindow());
             float now = Time.realtimeSinceStartup;
             byte region = (byte)scene.RegionRegistry.GetCurrentRegionSetId();
             count = window.Select(records,count,now,region,reliable);
@@ -674,7 +706,7 @@ namespace SlimeRancherMultiplayer
             {
                 int first = packetOffsets[part];
                 int size = packetOffsets[part + 1] - first;
-                var packet = EntityFrame.Encode(session, id, part, parts, records, first, size, stamp, reliable, region, window.Delta);
+                var packet = EntityFrame.Encode(session, id, part, parts, records, first, size, stamp, window.Reliable, region, window.Delta);
                 send(packet);
             }
         }
@@ -686,18 +718,21 @@ namespace SlimeRancherMultiplayer
             if (!accepted) return false;
             float now = Time.realtimeSinceStartup;
             bool searched = false;
-            removed.Clear();
-            foreach (var item in captured) if (now>=item.Value) removed.Add(item.Key);
-            foreach (var id in removed) captured.Remove(id);
-            // Positions are independent. Require a complete snapshot before declaring any actor absent.
-            foreach (EntityState entry in frame.Records)
+            // Movement may stream ahead of a repair. Only a complete, ordered
+            // host list can add, replace or remove an actor in the guest world.
+            bool complete = snapshot != null;
+            if (complete) members.Clear();
+            for (int part = 0; part < (complete ? frame.Parts : 1); part++)
+            foreach (EntityState entry in complete ? snapshot[part] : frame.Records)
             {
                 var type = (Identifiable.Id)entry.Species;
-                if (captured.ContainsKey(entry.Id) || !Supports(type)) continue;
+                if (complete) members.Add(entry.Id);
+                if (captured.Contains(entry.Id) || !Supports(type)) continue;
                 var position = new Vector3(entry.X, entry.Y, entry.Z);
                 var rotation = Quaternion.Euler(entry.Pitch, entry.Yaw, entry.Roll);
                 Mirror mirror;
                 mirrors.TryGetValue(entry.Id, out mirror);
+                if (!complete && (mirror == null || mirror.Root == null || mirror.Species != entry.Species)) continue;
                 if (mirror != null && !WorldFrame.IsNewer(frame.Sequence, mirror.Sequence)) continue;
                 if (mirror != null && (mirror.Root == null || mirror.Species != entry.Species))
                 {
@@ -717,12 +752,14 @@ namespace SlimeRancherMultiplayer
                             var model = pair.Value;
                             if (examples.ContainsKey(model.ident) || !Supports(model.ident)) continue;
                             var live = (Transform)ActorTransform.GetValue(model);
-                            if (live != null && (live.gameObject.activeInHierarchy || suppressed.Contains(live.gameObject))) examples.Add(model.ident,live.gameObject);
+                            if (live != null && (live.gameObject.activeInHierarchy || guestWorld.IsHidden(live.gameObject))) examples.Add(model.ident,live.gameObject);
                         }
                         searched = true;
                     }
-                    if (!examples.TryGetValue(type, out example) && GameContext.Instance != null && GameContext.Instance.LookupDirector != null)
-                        example = GameContext.Instance.LookupDirector.GetPrefab(type);
+                    examples.TryGetValue(type, out example);
+                    bool produce = !Identifiable.IsSlime(type) && !Identifiable.IsAnimal(type) && entry.SpeciesValue != 0;
+                    if ((produce || example == null) && GameContext.Instance != null && GameContext.Instance.LookupDirector != null)
+                        example = GameContext.Instance.LookupDirector.GetPrefab(type) ?? example;
                     var root = CreateVisual(example, type);
                     root.transform.SetPositionAndRotation(position, rotation);
                     mirror = new Mirror { Root = root, Visual=root.GetComponent<ReplicaResources>(), Hull=root.GetComponent<SlimeHull>(), Species = entry.Species, LastPoint=position,
@@ -736,6 +773,10 @@ namespace SlimeRancherMultiplayer
                     mirrors.Add(entry.Id, mirror);
                 }
                 mirror.PullBlocked = entry.PullBlocked;
+                if (mirror.Large && entry.Id == ActiveHeldLarge)
+                    confirmedHold = entry.HeldByYou && !entry.PullBlocked ? entry.Id : 0;
+                if (!mirror.Slime && !mirror.Bird && entry.SpeciesValue != 0)
+                    mirror.Root.transform.localScale = Vector3.one * (entry.ProduceScale / mirror.Visual.SourceScale);
                 if (mirror.Bird && mirror.Expression != entry.Expression)
                 {
                     mirror.Expression = entry.Expression;
@@ -743,7 +784,7 @@ namespace SlimeRancherMultiplayer
                 }
                 if (mirror.Slime)
                 {
-                    mirror.Visual.SetExpression(entry.Expression);
+                    if (now >= mirror.CueUntil) mirror.Visual.SetExpression(entry.Expression);
                     if (mirror.Visual.Rig != null) mirror.Visual.Rig.SetPose(entry.RigPose);
                     if (mirror.Sounds != null && mirror.HasUpdate && mirror.Expression != entry.Expression)
                     {
@@ -774,30 +815,33 @@ namespace SlimeRancherMultiplayer
             // Partial batches still prove that the stream is alive.
             if (HasSnapshot) lastSnapshot = now;
             if (snapshot == null) return false;
+            if (captured.Count > 0) captured.IntersectWith(members);
             removed.Clear();
             foreach (var pair in mirrors)
             {
                 Mirror mirror = pair.Value;
-                bool absent = WorldFrame.IsNewer(frame.Sequence, mirror.Sequence);
+                bool absent = !members.Contains(pair.Key) && WorldFrame.IsNewer(frame.Sequence, mirror.Sequence);
                 if (!absent) continue;
                 // Keep a short visual grace period for the reliable inventory reply.
                 // A missing actor must not renew its own grace period by winning aim again.
                 mirror.PullBlocked = true;
                 if (now >= mirror.PulledUntil) removed.Add(pair.Key);
             }
-            foreach (long id in removed) { UnityEngine.Object.Destroy(mirrors[id].Root); mirrors.Remove(id); }
-            lastSnapshot = now;
-            if (now >= nextVisibilityRefresh)
+            foreach (long id in removed)
             {
-                nextVisibilityRefresh=now+.16f;
-                RefreshLocalVisibility(scene);
+                if (id == ActiveHeldLarge) EndLocalHold(id);
+                UnityEngine.Object.Destroy(mirrors[id].Root);
+                mirrors.Remove(id);
             }
+            lastSnapshot = now;
+            BeginGuestWorld(scene);
             return true;
         }
 
-        private void FindNearby(SceneContext scene, Vector3 around)
+        private void FindNearby(SceneContext scene, Vector3 around, ReplicationWindow window)
         {
             nearby.Clear();
+            var zone = scene.RegionRegistry.GetCurrentRegionSetId();
             foreach (var pair in scene.GameModel.AllActors())
             {
                 ActorModel model = pair.Value;
@@ -805,54 +849,10 @@ namespace SlimeRancherMultiplayer
                 var actor = (Transform)ActorTransform.GetValue(model);
                 if (actor == null || !actor.gameObject.activeInHierarchy) continue;
                 float distance = (actor.position - around).sqrMagnitude;
-                if (distance > InterestDistanceSquared || model.currRegionSetId!=scene.RegionRegistry.GetCurrentRegionSetId()) continue;
-                nearby.Add(new Candidate { Actor = model, Transform = actor, Distance = distance });
+                float priority;
+                if (model.currRegionSetId != zone || !window.TryRank(pair.Key,distance,(byte)zone,out priority)) continue;
+                nearby.Add(new Candidate { Actor = model, Transform = actor, Distance = distance, Priority = priority });
             }
-        }
-
-        private void RefreshLocalVisibility(SceneContext scene)
-        {
-            if(TestHostScene)return;
-            Vector3 center=scene.Player.transform.position;
-            restore.Clear();
-            foreach(var obj in suppressed)
-            {
-                if(obj==null){restore.Add(obj);continue;}
-                if((obj.transform.position-center).sqrMagnitude>InterestDistanceSquared)
-                    restore.Add(obj);
-                else if(obj.activeSelf)obj.SetActive(false);
-            }
-            foreach(var obj in restore){suppressed.Remove(obj);Restore(obj);}
-            // Stop the guest's duplicate physics, calls and audio together. Capture
-            // visuals first, then suppress only active actors in the covered area.
-            FindNearby(scene,center);
-            foreach(var item in nearby)
-            {
-                if(item.Transform==null)continue;
-                GameObject obj=item.Transform.gameObject;
-                if(!obj.activeSelf)continue;
-                suppressed.Add(obj);
-                obj.SetActive(false);
-            }
-        }
-
-        private static void Restore(GameObject obj)
-        {
-            if(obj==null || obj.activeSelf)return;
-            if(SceneContext.Instance==null || Levels.isMainMenu())return;
-            var member=obj.GetComponent<MonomiPark.SlimeRancher.Regions.RegionMember>();
-            if(member!=null && member.canHibernate)
-            {
-                if(!SceneContext.Instance.RegionRegistry.IsCurrRegionSet(member.setId))return;
-                bool asleep=member.regions.Count!=0;
-                foreach(var region in member.regions)
-                {
-                    if(region==null || region.Proxied)return;
-                    if(!region.Hibernated)asleep=false;
-                }
-                if(asleep)return;
-            }
-            obj.SetActive(true);
         }
 
         internal static GameObject CreateVisual(GameObject prefab, Identifiable.Id species)
@@ -864,6 +864,7 @@ namespace SlimeRancherMultiplayer
             var canonical = (slime || bird) && lookup != null ? lookup.GetPrefab(species) : null;
             Contact.Animal(root, canonical != null ? canonical : prefab, species);
             var assets = root.AddComponent<ReplicaResources>();
+            if (prefab != null) assets.SourceScale = Mathf.Max(.001f, Mathf.Abs(prefab.transform.lossyScale.x));
             var visualRoot = new GameObject("SRMP model");
             visualRoot.transform.SetParent(root.transform, false);
             int visible = 0;
@@ -1061,12 +1062,9 @@ namespace SlimeRancherMultiplayer
         internal void Tick(SceneContext scene)
         {
             float now = Time.realtimeSinceStartup;
-            if (lastSnapshot > 0 && now - lastSnapshot > 4f) { Clear(); return; }
-            if (lastSnapshot > 0 && scene != null && scene.Player != null && now >= nextVisibilityRefresh)
-            {
-                nextVisibilityRefresh = now + 0.16f;
-                RefreshLocalVisibility(scene);
-            }
+            // A transport stall makes the state stale. Keep the same world
+            // visible until a full snapshot repairs it or the session ends.
+            if (lastSnapshot > 0 && now - lastSnapshot > 4f) lastSnapshot = 0;
             if (scene == null || scene.Player == null) return;
             Vector3 listener = scene.Player.transform.position;
             Transform cam = Camera.main == null ? null : Camera.main.transform;
@@ -1135,6 +1133,7 @@ namespace SlimeRancherMultiplayer
 
         internal void EndLocalHold(long id)
         {
+            if (id == confirmedHold) confirmedHold = 0;
             Mirror mirror;
             if (id != 0 && mirrors.TryGetValue(id, out mirror))
             {
@@ -1149,8 +1148,28 @@ namespace SlimeRancherMultiplayer
             }
         }
 
+        internal GameObject EventActor(long id)
+        {
+            Mirror mirror;
+            return mirrors.TryGetValue(id, out mirror) ? mirror.Root : null;
+        }
+
+        internal void MouthEvent(long id, int phase, Vector3 listener)
+        {
+            Mirror mirror;
+            if (!mirrors.TryGetValue(id, out mirror) || !mirror.Slime || mirror.Root == null) return;
+            float now = Time.realtimeSinceStartup;
+            mirror.CueUntil = now + .13f;
+            mirror.Visual.SetExpression((byte)(phase == 2 ? SlimeFace.SlimeExpression.ChompClosed :
+                phase == 1 ? SlimeFace.SlimeExpression.AttackTelegraph : SlimeFace.SlimeExpression.ChompOpen));
+            if (mirror.Sounds != null)
+                mirror.PlaySound(phase == 2 ? mirror.Sounds.gulpCue : phase == 1 ? mirror.Sounds.attackCue :
+                    mirror.Sounds.chompCue, now, listener, mirror.Root.transform.position);
+        }
+
         internal void BeginLocalLaunch(long id, Vector3 direction, float speed, float now)
         {
+            if (id == confirmedHold) confirmedHold = 0;
             Mirror mirror;
             if (mirrors.TryGetValue(id, out mirror) && mirror.Root != null)
             {
@@ -1172,7 +1191,7 @@ namespace SlimeRancherMultiplayer
 
         internal void Collect(long id, SceneContext scene)
         {
-            captured[id]=Time.realtimeSinceStartup+2f;
+            captured.Add(id);
             var vac=scene.Player.GetComponentInChildren<WeaponVacuum>();
             Mirror mirror;
             if (mirrors.TryGetValue(id,out mirror))
@@ -1192,8 +1211,9 @@ namespace SlimeRancherMultiplayer
                 SRBehaviour.SpawnAndPlayFX(vac.captureFX,vac.vacOrigin,Vector3.zero,Quaternion.identity);
         }
 
-        internal void Clear()
+        internal void Clear(bool keepGuestWorld = false)
         {
+            confirmedHold = 0;
             foreach (Mirror mirror in mirrors.Values) if (mirror.Root != null) UnityEngine.Object.Destroy(mirror.Root);
             mirrors.Clear();
             ActiveHeldLarge = 0;
@@ -1203,12 +1223,11 @@ namespace SlimeRancherMultiplayer
             lastPullUpdate = 0;
             examples.Clear();
             captured.Clear();
+            members.Clear();
             windows.Clear();
-            foreach(var obj in suppressed)Restore(obj);
-            suppressed.Clear();
+            if (!keepGuestWorld) guestWorld.End();
             assembler = new EntityAssembly();
             lastSnapshot = 0;
-            nextVisibilityRefresh = 0;
         }
     }
 
@@ -1233,6 +1252,7 @@ namespace SlimeRancherMultiplayer
 
     public sealed class ReplicaResources : MonoBehaviour
     {
+        internal float SourceScale = 1f;
         private Transform slimeBody;
         private Vector3 footPivot;
         internal SlimeReplicaRig Rig;

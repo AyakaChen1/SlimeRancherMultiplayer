@@ -1,3 +1,20 @@
+# Slime Rancher Duo 08 · Steam 双人联机
+
+本分支基于 [Crunchik 的 0.9.30 版](https://github.com/Crunchik/SlimeRancherMultiplayer/tree/83f6bfad8462750efde758d161090c7b491dc005) 开发，适用于 Windows 上的《Slime Rancher》一代。两人请使用同一份 08 构建（协议 `srmp/25`）。下方原项目的 0.9.30 下载链接指向上游版本，与 08 无法混连。
+
+在 Windows PowerShell 中，用已安装 SRML 的游戏目录和 [SRML 0.2.1c 安装包](https://github.com/SlimeRancherModding/SRML/releases) 构建。将示例路径换成本机路径。
+
+```powershell
+.\Test.ps1
+.\Build-Duo.ps1 -GamePath 'C:\Games\Slime Rancher' -LoaderZip '.\SRMLInstaller_0.2.1c.zip'
+```
+
+运行 `dist\SlimeRancher-Duo.exe`。房主按 F8 建房并载入牧场，好友接受 Steam 邀请后按 F8 选择 Join ranch。升级前建议备份 `%LOCALAPPDATA%\SlimeRancherDuo\multiplayer-profile`。两人前往不同地图组时仍需先会合，跨网络 Steam 联机待实玩验证。
+
+**Duo 08 is a source build for Windows and Steam.** Both players need the same build. The original upstream release linked below uses a different protocol.
+
+---
+
 # Slime Rancher Multiplayer
 
 Кооперативный мод для первой **Slime Rancher** в Steam под Windows. Играйте с друзьями на общем ранчо через Steam.

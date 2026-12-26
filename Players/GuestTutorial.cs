@@ -22,7 +22,7 @@ namespace SlimeRancherMultiplayer
             if (owner == null || !owner.transport.IsListening) return true;
             var vacuumable = __instance.GetComponentInParent<Vacuumable>();
             var shot = vacuumable == null ? null : vacuumable.GetComponent<GuestTutorialShot>();
-            if (shot == null || shot.Session != owner.session) return true;
+            if (shot == null || shot.Session != owner.session || !Identifiable.IsSlime(Identifiable.GetId(vacuumable.gameObject))) return true;
 
             // This is the game's corral trigger. Route its tutorial credit to the player who fired.
             if (vacuumable.delaunch())

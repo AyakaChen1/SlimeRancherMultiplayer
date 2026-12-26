@@ -31,6 +31,12 @@ namespace SlimeRancherMultiplayer
             }
         }
         internal void Reconnect() { lastRelease = 0; }
+        internal void ClearForDeath()
+        {
+            // Keep zero entries so the peer also clears every occupied slot.
+            foreach (var id in new List<Identifiable.Id>(counts.Keys)) counts[id] = 0;
+            Changed = ReplacedLiquid = Identifiable.Id.NONE;
+        }
         private readonly Dictionary<Identifiable.Id, byte> counts = new Dictionary<Identifiable.Id, byte>();
         private uint revision, lastRelease;
         internal Identifiable.Id Changed;
@@ -135,7 +141,7 @@ namespace SlimeRancherMultiplayer
                 var vacuumable = actor.GetComponent<Vacuumable>();
                 if (vacuumable != null)
                 {
-                    if (Identifiable.IsSlime(id))
+                    if (Identifiable.IsSlime(id) || Identifiable.IsPlort(id))
                     {
                         var shot = actor.AddComponent<GuestTutorialShot>();
                         shot.Shooter = shooter;

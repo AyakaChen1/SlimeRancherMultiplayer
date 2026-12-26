@@ -19,13 +19,12 @@ namespace SlimeRancherMultiplayer
         RequestDoorUnlock = 10,
         RequestPodOpen = 11,
         RequestSwitchToggle = 12,
-        RequestPlotBuy = 13,
-        RequestPlotUpgrade = 14,
-        RequestPlotClear = 15,
+        // 13-15 were client-priced plots. Reserved so older frames are rejected.
         RequestPlotTake = 16,
         RequestMapUnlock = 18,
         RequestFeederSpeed = 19,
-        StoryMail = 20
+        StoryMail = 20,
+        RequestGadgetTurn = 21
     }
 
     internal struct WorldSyncFrame
@@ -42,9 +41,11 @@ namespace SlimeRancherMultiplayer
 
         internal static bool IsClientRequest(WorldSyncAction action)
         {
-            return (action >= WorldSyncAction.RequestDoorUnlock && action <= WorldSyncAction.RequestPlotTake)
+            return (action >= WorldSyncAction.RequestDoorUnlock && action <= WorldSyncAction.RequestSwitchToggle)
+                || action == WorldSyncAction.RequestPlotTake
                 || action == WorldSyncAction.RequestMapUnlock
-                || action == WorldSyncAction.RequestFeederSpeed;
+                || action == WorldSyncAction.RequestFeederSpeed
+                || action == WorldSyncAction.RequestGadgetTurn;
         }
 
         internal static bool IsHostState(WorldSyncAction action)
@@ -119,9 +120,8 @@ namespace SlimeRancherMultiplayer
                     return false;
                 if (frame.Action == WorldSyncAction.PlotSlot && (frame.Extra < 0 || frame.Extra > 1000))
                     return false;
-                if (frame.Action == WorldSyncAction.RequestPlotBuy && (frame.State < 1 || frame.State > 7 || frame.Extra < 0 || frame.Extra > 1000000))
-                    return false;
-                if (frame.Action == WorldSyncAction.RequestPlotUpgrade && (frame.State < 1 || frame.State > 17 || frame.Extra < 0 || frame.Extra > 1000000))
+                if ((frame.Action == WorldSyncAction.GadgetSite || frame.Action == WorldSyncAction.RequestGadgetTurn)
+                    && (frame.Extra < 0 || frame.Extra >= 3600 || frame.Value < 0))
                     return false;
                 return true;
             }

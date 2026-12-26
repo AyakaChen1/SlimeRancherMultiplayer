@@ -205,7 +205,8 @@ internal static class LobbyProtocolTests
             result=stream.Accept(frame,out accepted);
             if (result!=null) link.SetSnapshot(3.1f);
         }
-        Check(result!=null && result[15][11].Id==193 && !link.Refreshing(3.2f), "reversed reliable snapshot repairs all 192 actors");
+        Check(result!=null && result[EntityFrame.MaxParts-1][11].Id==EntityFrame.Capacity+1 &&
+            !link.Refreshing(3.2f), "reverse delivery repairs the entire visible set");
         Check(!link.RequestRefresh(4f) && link.RequestRefresh(4.4f), "healthy interval resets retry");
         link.Reset();
         Check(!link.RequestRefresh(9f), "no retry after disconnect");
@@ -373,8 +374,13 @@ internal static class LobbyProtocolTests
         Check(WorldSyncFrame.TryDecode(dupe.Encode(), false, out synced) && synced.Action == WorldSyncAction.DupeSetting && synced.State == 1, "dupe setting round trip");
         var takeSlot = new WorldSyncFrame { Session = 7, Action = WorldSyncAction.RequestPlotTake, Location = "plot01", State = 0x12 };
         Check(WorldSyncFrame.TryDecode(takeSlot.Encode(), true, out synced) && synced.Action == WorldSyncAction.RequestPlotTake && synced.State == 0x12, "plort collector take request round trip");
-        var plotReq = new WorldSyncFrame { Session = 7, Action = WorldSyncAction.RequestPlotBuy, Location = "plot01", State = 2, Extra = 250 };
-        Check(WorldSyncFrame.TryDecode(plotReq.Encode(), true, out synced) && synced.Action == WorldSyncAction.RequestPlotBuy && synced.State == 2 && synced.Extra == 250, "world sync client plot buy round trip");
+        for(int code=13;code<=15;code++)
+            Check(new WorldSyncFrame {Session=7,Action=(WorldSyncAction)code,Location="plot01",State=2,Extra=250}.Encode()==null,"retired plot message");
+        var turn = new WorldSyncFrame {Session=7,Action=WorldSyncAction.RequestGadgetTurn,Location="site",Value=100,Extra=1834};
+        Check(WorldSyncFrame.TryDecode(turn.Encode(),true,out synced) && synced.Extra==1834 &&
+            !WorldSyncFrame.TryDecode(turn.Encode(),false,out synced),"gadget rotation from guest");
+        turn.Extra=3600;
+        Check(!WorldSyncFrame.TryDecode(turn.Encode(),true,out synced),"out-of-range gadget rotation");
         var gadget = new WorldSyncFrame { Session = 7, Action = WorldSyncAction.GadgetSite, Location = "site01", Value = 100 };
         Check(WorldSyncFrame.TryDecode(gadget.Encode(), false, out synced) && synced.Action == WorldSyncAction.GadgetSite && synced.Value == 100, "gadget site sync round trip");
         var mapReq = new WorldSyncFrame { Session = 7, Action = WorldSyncAction.RequestMapUnlock, Value = 3 };
@@ -386,7 +392,7 @@ internal static class LobbyProtocolTests
         Check(!WorldSyncFrame.TryDecode(letter.Encode(), false, out synced), "unknown story letter rejected");
         var feederSpd = new WorldSyncFrame { Session = 7, Action = WorldSyncAction.PlotFeederSpeed, Location = "plot01", State = 2 };
         Check(WorldSyncFrame.TryDecode(feederSpd.Encode(), false, out synced) && synced.Action == WorldSyncAction.PlotFeederSpeed && synced.State == 2, "feeder speed sync round trip");
-        Console.WriteLine("PASS 61 world and actor protocol checks");
+        Console.WriteLine("PASS world and actor protocols, plot order retirement and gadget rotation");
     }
 
     private static void CheckChatFrames()

@@ -19,6 +19,11 @@ namespace SlimeRancherMultiplayer
             return root != null && root.activeInHierarchy;
         }
 
+        internal static AccessDoor GetDoor(AccessDoorModel door)
+        {
+            return SharedDoors.GetDoor(door);
+        }
+
         internal void Reset()
         {
             sent.Clear();

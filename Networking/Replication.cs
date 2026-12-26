@@ -42,14 +42,30 @@ namespace SlimeRancherMultiplayer
     internal sealed class ReplicationWindow
     {
         private readonly Dictionary<long, EntityState> sent = new Dictionary<long, EntityState>();
-        private float refresh;
+        private float refresh, nextDenseRepair;
+        internal bool Reliable { get; private set; }
         private byte region;
         internal uint Sequence = 0;
         internal bool Delta { get; private set; }
 
+        // A recipient keeps actors a few metres past the entry radius. When
+        // the window fills, a tiny change in distance must not swap the last
+        // slot every frame. Very close objects always get their real priority.
+        internal bool TryRank(long id, float distanceSquared, byte zone, out float priority)
+        {
+            bool known = region == zone && sent.ContainsKey(id);
+            priority = known && distanceSquared > 256f
+                ? 256f + (distanceSquared - 256f) * .8f : distanceSquared;
+            return distanceSquared <= (known ? 55f * 55f : 50f * 50f);
+        }
+
         internal int Select(EntityState[] states, int count, float now, byte zone, bool repair)
         {
-            Delta = !repair && now < refresh && region == zone && count == sent.Count;
+            // With 32 packets even modest loss can starve the complete roster.
+            // Bound the wait without putting every moving actor on a reliable lane.
+            Reliable = repair || (count > 16 * EntityFrame.BatchSize && now >= nextDenseRepair);
+            if (Reliable) nextDenseRepair = now + 1f;
+            Delta = !Reliable && now < refresh && region == zone && count == sent.Count;
             for (int i=0; Delta && i<count; i++)
             {
                 EntityState old;
@@ -83,7 +99,7 @@ namespace SlimeRancherMultiplayer
 
         private static bool Similar(EntityState a, EntityState b)
         {
-            return SameRig(a.RigPose, b.RigPose) && a.Expression==b.Expression && a.ContactDamage==b.ContactDamage && a.PullBlocked==b.PullBlocked && Math.Abs(a.X-b.X)<.003f && Math.Abs(a.Y-b.Y)<.003f && Math.Abs(a.Z-b.Z)<.003f
+            return a.HeldByYou==b.HeldByYou && SameRig(a.RigPose, b.RigPose) && a.Expression==b.Expression && a.SpeciesValue==b.SpeciesValue && a.PullBlocked==b.PullBlocked && Math.Abs(a.X-b.X)<.003f && Math.Abs(a.Y-b.Y)<.003f && Math.Abs(a.Z-b.Z)<.003f
                 && Math.Abs(a.Yaw-b.Yaw)<.35f && Math.Abs(a.Pitch-b.Pitch)<.6f && Math.Abs(a.Roll-b.Roll)<.6f
                 && Math.Abs(a.VX-b.VX)<.1f && Math.Abs(a.VY-b.VY)<.1f && Math.Abs(a.VZ-b.VZ)<.1f;
         }

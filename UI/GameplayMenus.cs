@@ -35,6 +35,7 @@ namespace SlimeRancherMultiplayer
             bool edge=pressed && !mapWasHeld;
             mapWasHeld=pressed;
             if(RanchSession.MenuOpen)return false;
+            if(RanchSession.InputBlocked && !map.mapUI.gameObject.activeSelf)return false;
             if(!edge || !map.mapUI.gameObject.activeSelf)return true;
             map.mapUI.Close();
             return false;

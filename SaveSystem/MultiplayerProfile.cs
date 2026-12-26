@@ -32,6 +32,9 @@ namespace SlimeRancherMultiplayer
                 postfix: new HarmonyMethod(AccessTools.Method(typeof(MultiplayerProfile), "SyncGuestInput")));
             RanchSession.InstallGordoSync(harmony);
             RanchSession.InstallGuestTutorial(harmony);
+            SlimeExpressions.Install(harmony);
+            GuestSpawns.Install(harmony);
+            GuestWorld.Install(harmony);
             var vacArgs = new[] { typeof(System.Collections.Generic.HashSet<GameObject>) };
             harmony.Patch(AccessTools.Method(typeof(WeaponVacuum), "Consume", vacArgs),
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "AllowLocalConsume")));
@@ -59,12 +62,7 @@ namespace SlimeRancherMultiplayer
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "GuestPodActivate")));
             harmony.Patch(AccessTools.Method(typeof(WorldStateMasterSwitch), "Activate"),
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "GuestSwitchActivate")));
-            harmony.Patch(AccessTools.Method(typeof(LandPlotUI), "BuyPlot"),
-                prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "GuestBuyPlot")));
-            harmony.Patch(AccessTools.Method(typeof(LandPlotUI), "Upgrade"),
-                prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "GuestUpgradePlot")));
-            harmony.Patch(AccessTools.Method(typeof(LandPlotUI), "Replace"),
-                prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "GuestReplacePlot")));
+
             if (Array.IndexOf(args, "-srmp-potato") >= 0)
             {
                 harmony.Patch(AccessTools.Method(typeof(Identifiable), "GetName", new[] { typeof(Identifiable.Id), typeof(bool) }),
@@ -100,7 +98,7 @@ namespace SlimeRancherMultiplayer
         private static void SyncGuestInput(WeaponVacuum __instance)
         {
             if (!RanchSession.GuestVacuumActive && !SmokeInput.HasValue) return;
-            bool pressed = SmokeInput ?? (!RanchSession.MenuOpen && SRInput.Actions.vac.IsPressed);
+            bool pressed = SmokeInput ?? RanchSession.GuestVacHeld;
             object current = mode.GetValue(__instance);
             if (pressed && current.Equals(idle)) mode.SetValue(__instance, suction);
             if (!pressed && current.Equals(suction)) mode.SetValue(__instance, idle);

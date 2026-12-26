@@ -15,6 +15,10 @@ namespace SlimeRancherMultiplayer
         private readonly HashSet<CSteamID> invited=new HashSet<CSteamID>();
         private Vector2 inviteScroll;
         private bool Loading { get { return ranch!=null && (ranch.IsLoading || (ranch.IsRunning && !ranch.IsSynchronized)); } }
+        private string DifferentWorldHint
+        {
+            get { return L("Вернитесь в мир хоста для синхронизации.", "Return to the host's world to resume syncing."); }
+        }
         private bool HasFeedback { get { return Loading || diagnostics && service!=null && service.InLobby || Time.realtimeSinceStartup<noticeUntil; } }
 
         private void UpdateFeedback()
@@ -62,7 +66,8 @@ namespace SlimeRancherMultiplayer
                 GUI.Box(new Rect(x-210,y,420,72),GUIContent.none,theme.Shell);
                 GUI.Box(new Rect(x-204,y+5,408,58),GUIContent.none,theme.Sheet);
                 theme.Icon(new Rect(x-197,y+9+bob,50,48),loading?"iconSlimePink":"iconMailPedia");
-                GUI.Label(new Rect(x-138,y+6,334,55),loading?(TranslateStatus(ranch.Status)+"…"):notice,theme.Small);
+                string message = loading ? (ranch.InDifferentWorld ? DifferentWorldHint : TranslateStatus(ranch.Status)+"…") : notice;
+                GUI.Label(new Rect(x-138,y+6,334,55),message,theme.Small);
             }
             GUI.matrix=old;
         }

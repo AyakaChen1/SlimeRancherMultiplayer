@@ -39,6 +39,11 @@ namespace SlimeRancherMultiplayer
         }
         internal static void Install(Harmony h)
         {
+            InstallControls(h);
+            InstallCoop(h);
+            InstallJobs(h);
+            InstallEconomy(h);
+            InstallTimeRules(h);
             Hook(h,typeof(TimeDirector),"Pause","KeepTime");
             Hook(h,typeof(PersonalUpgradeUI),"Upgrade","Buy",true);
             Hook(h,typeof(MapUI),"Update","MapUpdated");
@@ -168,6 +173,7 @@ namespace SlimeRancherMultiplayer
                 var maps=new List<ZoneDirector.Zone>();
                 for(int i=0;i<15;i++)if((f.Maps&(1<<i))!=0)maps.Add((ZoneDirector.Zone)i);
                 model.SetUnlockedZoneMaps(maps);
+                RefreshBeacons();
             }
             var world=s.GameModel.GetWorldModel();
             world.currWeather=(AmbianceDirector.Weather)f.Weather;

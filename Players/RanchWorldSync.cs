@@ -18,8 +18,6 @@ namespace SlimeRancherMultiplayer
         private static readonly System.Reflection.FieldInfo FeederModelField = AccessTools.Field(typeof(SlimeFeeder), "model");
         private static readonly System.Reflection.FieldInfo DoorUiDoor = AccessTools.Field(typeof(AccessDoorUI), "door");
         private static readonly System.Reflection.FieldInfo PlotUiActivator = AccessTools.Field(typeof(LandPlotUI), "activator");
-        private static readonly System.Reflection.FieldInfo DoorPurchaseField = AccessTools.Field(typeof(AccessDoor), "doorPurchase");
-        private static readonly System.Reflection.FieldInfo DoorLinkedField = AccessTools.Field(typeof(AccessDoor), "linkedDoors");
         private static readonly System.Reflection.FieldInfo GateDoorField = AccessTools.Field(typeof(SlimeGateActivator), "gateDoor");
 
         private readonly Dictionary<string, byte> sentPods = new Dictionary<string, byte>();
@@ -31,7 +29,7 @@ namespace SlimeRancherMultiplayer
         private readonly Dictionary<int, int> sentProgress = new Dictionary<int, int>();
         private readonly Dictionary<string, ulong> sentPlotSlots = new Dictionary<string, ulong>();
         private readonly Dictionary<string, byte> sentFeederSpeed = new Dictionary<string, byte>();
-        private readonly Dictionary<string, int> sentGadgets = new Dictionary<string, int>();
+        private readonly Dictionary<string, long> sentGadgets = new Dictionary<string, long>();
 
         private readonly Dictionary<string, byte> pendingPods = new Dictionary<string, byte>();
         private readonly Dictionary<string, byte> pendingSwitches = new Dictionary<string, byte>();
@@ -39,7 +37,7 @@ namespace SlimeRancherMultiplayer
         private readonly Dictionary<string, byte> pendingOases = new Dictionary<string, byte>();
         private readonly Dictionary<string, WorldSyncFrame> pendingPlotSlots = new Dictionary<string, WorldSyncFrame>();
         private readonly Dictionary<string, byte> pendingFeederSpeed = new Dictionary<string, byte>();
-        private readonly Dictionary<string, int> pendingGadgets = new Dictionary<string, int>();
+        private readonly Dictionary<string, WorldSyncFrame> pendingGadgets = new Dictionary<string, WorldSyncFrame>();
         private readonly List<string> applied = new List<string>();
 
         internal void Reset()
@@ -207,10 +205,12 @@ namespace SlimeRancherMultiplayer
             {
                 if (entry.Value == null) continue;
                 int gid = entry.Value.attached == null ? 0 : (int)entry.Value.attached.ident;
-                int prev;
-                if (!refresh && sentGadgets.TryGetValue(entry.Key, out prev) && prev == gid) continue;
-                sentGadgets[entry.Key] = gid;
-                byte[] pkt = new WorldSyncFrame { Session = session, Action = WorldSyncAction.GadgetSite, Location = entry.Key, Value = gid }.Encode();
+                int angle = Angle(entry.Value);
+                long stamp = ((long)gid << 16) | (ushort)angle;
+                long prev;
+                if (!refresh && sentGadgets.TryGetValue(entry.Key, out prev) && prev == stamp) continue;
+                sentGadgets[entry.Key] = stamp;
+                byte[] pkt = new WorldSyncFrame { Session = session, Action = WorldSyncAction.GadgetSite, Location = entry.Key, Value = gid, Extra = angle }.Encode();
                 if (pkt != null) transport.SendWorldSync(pkt);
             }
         }
@@ -300,7 +300,8 @@ namespace SlimeRancherMultiplayer
             foreach (var entry in scene.GameModel.AllGadgetSites())
             {
                 if (entry.Value == null || entry.Value.attached == null) continue;
-                byte[] pkt = new WorldSyncFrame { Session = session, Action = WorldSyncAction.GadgetSite, Location = entry.Key, Value = (int)entry.Value.attached.ident }.Encode();
+                byte[] pkt = new WorldSyncFrame { Session = session, Action = WorldSyncAction.GadgetSite, Location = entry.Key,
+                    Value = (int)entry.Value.attached.ident, Extra = Angle(entry.Value) }.Encode();
                 if (pkt != null) transport.SendWorldSyncTo(steamId, pkt);
             }
         }
@@ -360,7 +361,7 @@ namespace SlimeRancherMultiplayer
                     else pendingFeederSpeed.Remove(frame.Location);
                     break;
                 case WorldSyncAction.GadgetSite:
-                    if (!ApplyGadgetSite(scene, frame.Location, frame.Value)) pendingGadgets[frame.Location] = frame.Value;
+                    if (!ApplyGadgetSite(scene, frame)) pendingGadgets[frame.Location] = frame;
                     else pendingGadgets.Remove(frame.Location);
                     break;
             }
@@ -385,7 +386,7 @@ namespace SlimeRancherMultiplayer
             {
                 applied.Clear();
                 foreach (var entry in pendingGadgets)
-                    if (ApplyGadgetSite(scene, entry.Key, entry.Value)) applied.Add(entry.Key);
+                    if (ApplyGadgetSite(scene, entry.Value)) applied.Add(entry.Key);
                 foreach (string key in applied) pendingGadgets.Remove(key);
             }
         }
@@ -403,14 +404,27 @@ namespace SlimeRancherMultiplayer
             return true;
         }
 
-        private static bool ApplyGadgetSite(SceneContext scene, string siteId, int gadgetCode)
+        internal static int Angle(GadgetSiteModel site)
         {
+            return site.attached == null || site.attached.transform == null ? 0 :
+                Mathf.RoundToInt(site.attached.transform.localEulerAngles.y * 10f) % 3600;
+        }
+
+        private static bool ApplyGadgetSite(SceneContext scene, WorldSyncFrame frame)
+        {
+            string siteId = frame.Location;
+            int gadgetCode = frame.Value;
             GadgetSiteModel site;
             if (!scene.GameModel.AllGadgetSites().TryGetValue(siteId, out site) || site == null) return false;
             if (site.transform == null || !site.transform.gameObject.activeInHierarchy) return false;
             var desired = gadgetCode <= 0 ? Gadget.Id.NONE : (Gadget.Id)gadgetCode;
             var current = site.attached == null ? Gadget.Id.NONE : site.attached.ident;
-            if (current == desired) return true;
+            if (current == desired)
+            {
+                if (current != Gadget.Id.NONE && site.attached.transform != null && !RanchSession.Turning(siteId))
+                    site.attached.transform.localRotation = Quaternion.Euler(0f,frame.Extra*.1f,0f);
+                return true;
+            }
             var siteComp = site.transform.GetComponent<GadgetSite>();
             if (current != Gadget.Id.NONE)
             {
@@ -424,6 +438,8 @@ namespace SlimeRancherMultiplayer
             var def = lookup.GetGadgetDefinition(desired);
             if (def == null || def.prefab == null) return false;
             scene.GameModel.InstantiateGadget(def.prefab, site);
+            if (site.attached == null || site.attached.transform == null) return false;
+            site.attached.transform.localRotation = Quaternion.Euler(0f,frame.Extra*.1f,0f);
             return true;
         }
 
@@ -523,38 +539,7 @@ namespace SlimeRancherMultiplayer
             {
                 case WorldSyncAction.RequestDoorUnlock:
                 {
-                    AccessDoorModel doorModel;
-                    if (!scene.GameModel.AllDoors().TryGetValue(frame.Location, out doorModel) || doorModel == null || doorModel.state == AccessDoor.State.OPEN)
-                        return false;
-                    var doorObj = AccessTools.Field(typeof(AccessDoorModel), "gameObj").GetValue(doorModel) as GameObject;
-                    var door = doorObj == null ? null : doorObj.GetComponent<AccessDoor>();
-                    if (door == null) return false;
-                    int cost = 0;
-                    var purchase = DoorPurchaseField == null ? null : DoorPurchaseField.GetValue(door);
-                    if (purchase != null)
-                    {
-                        var costField = AccessTools.Field(purchase.GetType(), "cost");
-                        if (costField != null) cost = (int)costField.GetValue(purchase);
-                    }
-                    if (cost > 0)
-                    {
-                        if (scene.PlayerState.GetCurrency() < cost) return false;
-                        scene.PlayerState.SpendCurrency(cost);
-                    }
-                    else
-                    {
-                        if (scene.PlayerState.GetKeys() <= 0) return false;
-                        if (!RanchSession.AllowDupe) scene.PlayerState.SpendKey();
-                    }
-                    door.CurrState = AccessDoor.State.OPEN;
-                    var linked = DoorLinkedField == null ? null : DoorLinkedField.GetValue(door) as AccessDoor[];
-                    if (linked != null)
-                    {
-                        foreach (var other in linked)
-                            if (other != null && other.CurrState != AccessDoor.State.OPEN)
-                                other.CurrState = AccessDoor.State.OPEN;
-                    }
-                    return true;
+                    return SharedDoors.TryUnlockOrOpen(scene, frame.Location);
                 }
                 case WorldSyncAction.RequestPodOpen:
                 {
@@ -579,45 +564,7 @@ namespace SlimeRancherMultiplayer
                     sw.Activate();
                     return true;
                 }
-                case WorldSyncAction.RequestPlotBuy:
-                {
-                    LandPlotModel plot = scene.GameModel.GetLandPlotModel(frame.Location);
-                    if (!RanchPlots.IsLoaded(plot) || plot.typeId != LandPlot.Id.EMPTY) return false;
-                    var kind = (LandPlot.Id)frame.State;
-                    if (kind <= LandPlot.Id.EMPTY || kind > LandPlot.Id.INCINERATOR) return false;
-                    if (frame.Extra > scene.PlayerState.GetCurrency()) return false;
-                    GameObject prefab = GameContext.Instance.LookupDirector.GetPlotPrefab(kind);
-                    if (prefab == null) return false;
-                    if (frame.Extra > 0) scene.PlayerState.SpendCurrency(frame.Extra);
-                    plot.InstantiatePlot(prefab, expectingPush: true);
-                    plot.Init();
-                    plot.NotifyParticipants();
-                    return true;
-                }
-                case WorldSyncAction.RequestPlotUpgrade:
-                {
-                    LandPlotModel plot = scene.GameModel.GetLandPlotModel(frame.Location);
-                    if (!RanchPlots.IsLoaded(plot)) return false;
-                    var upgrade = (LandPlot.Upgrade)frame.State;
-                    if (upgrade <= LandPlot.Upgrade.NONE || upgrade > LandPlot.Upgrade.DELUXE_COOP || plot.upgrades.Contains(upgrade))
-                        return false;
-                    if (frame.Extra > scene.PlayerState.GetCurrency()) return false;
-                    if (frame.Extra > 0) scene.PlayerState.SpendCurrency(frame.Extra);
-                    plot.upgrades.Add(upgrade);
-                    plot.NotifyParticipants();
-                    return true;
-                }
-                case WorldSyncAction.RequestPlotClear:
-                {
-                    LandPlotModel plot = scene.GameModel.GetLandPlotModel(frame.Location);
-                    if (!RanchPlots.IsLoaded(plot) || plot.typeId == LandPlot.Id.EMPTY) return false;
-                    GameObject prefab = GameContext.Instance.LookupDirector.GetPlotPrefab(LandPlot.Id.EMPTY);
-                    if (prefab == null) return false;
-                    plot.InstantiatePlot(prefab, expectingPush: true);
-                    plot.Init();
-                    plot.NotifyParticipants();
-                    return true;
-                }
+
                 case WorldSyncAction.RequestMapUnlock:
                 {
                     if (!Enum.IsDefined(typeof(ZoneDirector.Zone), frame.Value)) return false;

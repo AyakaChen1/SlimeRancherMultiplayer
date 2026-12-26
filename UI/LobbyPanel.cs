@@ -90,6 +90,11 @@ namespace SlimeRancherMultiplayer
             resumeSmoke = worldSmoke && Array.IndexOf(args, "-srmp-smoke-resume") >= 0;
             if (worldSmoke && preview >= 0 && preview + 1 < args.Length) previewPath = args[preview + 1];
             localPreview = previewPath != null && Array.IndexOf(args,"-srmp-local-preview") >= 0;
+#if SRMP_PAIR_TEST
+            // Run two isolated headless players without stepping through screenshot mode.
+            if (worldSmoke && Application.isBatchMode && Array.IndexOf(args, "-srmp-pair") >= 0)
+                localPreview = true;
+#endif
             stressTest=localPreview && Array.IndexOf(args,"-srmp-load-test")>=0;
             if (smoke)
             {
@@ -97,6 +102,8 @@ namespace SlimeRancherMultiplayer
                 smokeDeadline = Time.realtimeSinceStartup + (worldSmoke ? 85 : 30);
             }
         }
+
+        private void LateUpdate() { GuestWorld.Flush(); }
 
         private void Update()
         {
@@ -278,7 +285,7 @@ namespace SlimeRancherMultiplayer
             if (!probe.Poll(out valid)) return;
             if (valid && worldSmoke)
             {
-                if (previewPath == null) service.Leave();
+                if (previewPath == null && !TestSharing) service.Leave();
                 transportTestPassed = true;
                 return;
             }
@@ -373,6 +380,112 @@ namespace SlimeRancherMultiplayer
             Vector3 position = scene.Player.transform.position;
             if (testActorsAt == 0)
             {
+#if SRMP_PAIR_TEST
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-08-quests") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeSpecialQuest08(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-08-ecology") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeEcology08(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-08-zone") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeZone08(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-08-decorizer") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeDecorizer08(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-08-depotsnare-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeDepotSnare08Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-08-adventure") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeAdventure08(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-08-safety") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbePlayerSafety08(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-08-tempammo") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeTempAmmo08(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-08-save") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeSaveReliability08(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-e2e-extractor") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeExtractorE2E(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-e2e-depotsnare") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeDepotSnareE2E(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-e2e-toy") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeToyE2E(scene)); }
+                    return;
+                }
+                if (localPreview && (Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-science07-test") >= 0 ||
+                    Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-science07-pair") >= 0))
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeScience07(scene)); }
+                    return;
+                }
+                if (localPreview && (Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-door") >= 0 ||
+                    Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-door-test") >= 0 ||
+                    Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-door-pair") >= 0))
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeDoor(scene)); }
+                    return;
+                }
+                if (localPreview && (Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-drone-test") >= 0 ||
+                    Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-drone-pair") >= 0))
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeDrone(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-economy-test") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeEconomy(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-systems-test") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeSystems(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-spawn-test") >= 0)
+                {
+                    if (!spawnProbeStarted)
+                    {
+                        spawnProbeStarted = true;
+                        StartCoroutine(ProbeGuestSpawns(scene));
+                    }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-face-test") >= 0)
+                {
+                    ProbeSlimeFaces(scene);
+                    EndSmoke(true, "slime face changes, materials and return to Happy");
+                    return;
+                }
+#endif
                 TestCoopWorld(scene);
                 GameObject prefab = GameContext.Instance.LookupDirector.GetPrefab(Identifiable.Id.HEN);
                 smokeHen = SRBehaviour.InstantiateActor(prefab, scene.RegionRegistry.GetCurrentRegionSetId(),
@@ -563,11 +676,42 @@ namespace SlimeRancherMultiplayer
                 Debug.Log("[SRMP SMOKE] Restored test hen count="+restoredBag.State(1,Identifiable.Id.HEN).Count);
             var heldBag=new GuestBag();
             heldBag.Claim(1234,Identifiable.Id.HEN);
-            GuestBag.All[1]=heldBag;
+            if (!resumeSmoke) GuestBag.All[1]=heldBag;
+            if (TestSharing) ProbeSharing(scene);
             bool saved = director.SaveAllNow() && Directory.GetFiles(MultiplayerProfile.ActiveDirectory, "*.sav").Length != 0;
             EndSmoke(saved, saved ? (resumeSmoke ? "isolated save reopened" : "new world loaded") +
                 ", remote avatar created, host hen mirrored and pulled, coop and garden applied; isolated game saved" + (localPreview ? "; local test only" : "; Steam loopback passed")
                 : "isolated world save failed");
+        }
+
+        // Exercise the real Steam private listener, not the IP-only test transport.
+        private bool TestSharing
+        {
+            get { return Application.isBatchMode && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-smoke-share") >= 0; }
+        }
+
+        private void ProbeSharing(SceneContext scene)
+        {
+            if (service == null || !service.IsHost || service.Transport.IsLoopback)
+                throw new Exception("A private Steam lobby is required for the share test");
+            var team = RanchSession.Team(scene, 1);
+            if (resumeSmoke && (team.Awards & 1UL) == 0)
+                throw new Exception("Co-op awards lost after reload");
+            team.Awards |= 1UL;
+            RanchSession.ApplyTeam(scene, team);
+            ranch = new RanchSession(service.Transport);
+            for (int i = 0; i < 2; i++)
+            {
+                if (!ranch.ShareLoadedRanch() || ranch.ShareLoadedRanch())
+                    throw new Exception("Expected exactly one successful share per session");
+                ranch.Tick(true);
+                GuestBag guest;
+                if (!ranch.IsRunning || !GuestBag.All.TryGetValue(1, out guest) ||
+                    guest.State(1, Identifiable.Id.HEN).Count != 1 || RanchSession.Team(scene, 1).Awards != team.Awards)
+                    throw new Exception("Sharing the loaded ranch lost the guest inventory or team awards");
+                ranch.Stop();
+            }
+            Debug.Log("[SRMP SMOKE] Steam share and re-share preserved guest hen and team awards");
         }
 
         private readonly EntityMirrors stressMirrors=new EntityMirrors();
@@ -1377,6 +1521,7 @@ namespace SlimeRancherMultiplayer
             bool inLobby = service != null && service.InLobby;
             string title = !inLobby ? L("Сетевое ранчо", "Network ranch")
                 : ranch.IsLoading ? L("Загружаем ранчо", "Loading the ranch")
+                : ranch.InDifferentWorld ? L("Разные миры", "Different worlds")
                 : ranch.Refreshing ? L("Обновляем ранчо", "Refreshing ranch")
                 : ranch.IsSynchronized ? L("Ранчо открыто", "Ranch is open")
                 : ranch.IsRunning ? L("Синхронизация", "Synchronizing")
@@ -1384,7 +1529,11 @@ namespace SlimeRancherMultiplayer
                 : service.IsHost ? L("Лобби создано", "Lobby created")
                 : !service.Transport.HasConnectedPeers ? L("Связь с хостом", "Connecting to host")
                 : L("Ждём хоста", "Waiting for the host");
-            string detail = inLobby ? (ranch.CanJoin ? L("Хост открыл ранчо. Можно присоединяться.", "The host is ready. Join the ranch.")
+            string detail = inLobby ? (ranch.InDifferentWorld ? DifferentWorldHint
+                : ranch.CanShareLoadedRanch ? L("Откройте ранчо и пригласите друга.", "Share this ranch, then invite your friend.")
+                : !ranch.IsLoading && !ranch.IsRunning && !Levels.isMainMenu()
+                    ? L("Вернитесь в главное меню и нажмите F8.", "Return to the main menu and press F8.")
+                : ranch.CanJoin ? L("Хост открыл ранчо. Можно присоединяться.", "The host is ready. Join the ranch.")
                 : ranch.Refreshing ? L("Ждём полные данные от хоста. Игра продолжается.", "Waiting for a full update from the host. You can keep playing.")
                 : !string.IsNullOrEmpty(ranch.Status) ? TranslateStatus(ranch.Status)
                 : service.IsHost ? L("После загрузки ранчо друзья смогут войти", "Friends can join once the ranch loads")

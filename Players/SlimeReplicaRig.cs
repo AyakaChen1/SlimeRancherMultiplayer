@@ -113,7 +113,7 @@ namespace SlimeRancherMultiplayer
         internal bool SetExpression(byte code)
         {
             var expression = (SlimeFace.SlimeExpression)code;
-            if (appearance == null || appearance.SlimeExpression == expression) return false;
+            if (appearance == null || SlimeExpressions.Read(appearance) == expression) return false;
             var face = appearance.Appearance == null ? null : appearance.Appearance.Face;
             if (face == null || face.ExpressionFaces == null) return false;
             foreach (var candidate in face.ExpressionFaces)
