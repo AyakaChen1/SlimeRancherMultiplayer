@@ -1,4 +1,12 @@
-# Slime Rancher Multiplayer 0.9.30
+# Slime Rancher Multiplayer (`24f` / `srmp/35`)
+
+[简体中文](README.md) | **English** | [Русский](README.ru.md)
+
+> **Current fork release:** [SlimeRancher-Duo-24f-Valley.zip (`v24f-srmp35`)](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases/tag/v24f-srmp35) — based on upstream [Crunchik/SlimeRancherMultiplayer `0.9.30`](https://github.com/Crunchik/SlimeRancherMultiplayer/tree/83f6bfad8462750efde758d161090c7b491dc005). Both players must use the same `srmp/35` build; it is not compatible with upstream `0.9.30`. See [DUO-STATUS.md](Documentation/DUO-STATUS.md) for current changes and verification status.
+
+---
+
+## Upstream 0.9.30 Notes
 
 See [0.9.30 release notes](Documentation/releases/v0.9.30.md) for the latest changes.
 
