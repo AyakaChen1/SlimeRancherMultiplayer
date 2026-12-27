@@ -67,6 +67,7 @@ namespace SlimeRancherMultiplayer
         private bool hadConnection;
         private readonly HashSet<ulong> pendingBaselines = new HashSet<ulong>();
         private readonly Dictionary<ulong, float> refreshAllowedAt = new Dictionary<ulong, float>();
+        private readonly Dictionary<ulong, float> plotTakeAllowedAt = new Dictionary<ulong, float>();
         private readonly HashSet<ulong> unsentBags=new HashSet<ulong>();
         private float retryBagsAt;
         private void SendInventory(ulong player)
@@ -983,6 +984,7 @@ namespace SlimeRancherMultiplayer
             ignorePullUntil.Remove(player);
             pullAllowedAt.Remove(player);
             refreshAllowedAt.Remove(player);
+            plotTakeAllowedAt.Remove(player);
             pendingBaselines.Remove(player);
             GuestBag bag;
             if (bags.TryGetValue(player, out bag)) bag.Reconnect();
@@ -1031,13 +1033,18 @@ namespace SlimeRancherMultiplayer
                 }
                 if (frame.Action == WorldSyncAction.RequestPlotTake)
                 {
+                    float takeNow = Time.realtimeSinceStartup;
+                    float allowTakeAt;
+                    if (plotTakeAllowedAt.TryGetValue(sender, out allowTakeAt) && takeNow < allowTakeAt)
+                        return;
                     RemoteAvatar takePeer;
-                    if (avatars.TryGetValue(sender, out takePeer) && GuestSpawns.Present(takePeer, Time.realtimeSinceStartup))
+                    if (avatars.TryGetValue(sender, out takePeer) && GuestSpawns.Present(takePeer, takeNow))
                     {
                         long ejectedId;
                         Vector3 ejectedPos;
                         if (worldSync.HandleGuestPlotTake(scene, frame, takePeer, out ejectedId, out ejectedPos))
                         {
+                            plotTakeAllowedAt[sender] = takeNow + 0.10f;
                             nextEntities = 0f;
                             nextPlots = 0f;
                             nextWorldState = 0f;

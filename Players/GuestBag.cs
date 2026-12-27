@@ -76,20 +76,47 @@ namespace SlimeRancherMultiplayer
                    id == Identifiable.Id.VALLEY_AMMO_3 || id == Identifiable.Id.VALLEY_AMMO_4;
         }
 
+        internal static bool IsValleyPowerupAmmo(Identifiable.Id id)
+        {
+            return id == Identifiable.Id.VALLEY_AMMO_2 || id == Identifiable.Id.VALLEY_AMMO_3 ||
+                   id == Identifiable.Id.VALLEY_AMMO_4;
+        }
+
+        internal static int ValleyTempAmmoCap(Identifiable.Id id)
+        {
+            // Matches vanilla PlayerState.GetMaxAmmo_NimbleValley: slot 1 = 100, slot 2 powerups = 3.
+            if (id == Identifiable.Id.VALLEY_AMMO_1) return 100;
+            if (IsValleyPowerupAmmo(id)) return 3;
+            return 0;
+        }
+
+        internal Identifiable.Id ReplacedValleyAmmo;
+
         internal bool ClaimTempAmmo(Identifiable.Id id, int amount)
         {
-            if (amount <= 0 || !IsValleyTempAmmo(id)) return false;
-            // Match vanilla ReplaceWithQuicksilverAmmo: replace conflicting valley ammo rather than accumulating endlessly.
-            foreach (Identifiable.Id key in new List<Identifiable.Id>(counts.Keys))
+            ReplacedValleyAmmo = Identifiable.Id.NONE;
+            int cap = ValleyTempAmmoCap(id);
+            if (amount <= 0 || cap <= 0) return false;
+            // Match vanilla PlayerState.NIMBLE_VALLEY slot predicates:
+            // slot 1 holds VALLEY_AMMO_1 independently; slot 2 holds one of VALLEY_AMMO_2/3/4.
+            if (IsValleyPowerupAmmo(id))
             {
-                if (key != id && IsValleyTempAmmo(key) && counts[key] > 0)
-                    counts[key] = 0;
+                foreach (Identifiable.Id key in new List<Identifiable.Id>(counts.Keys))
+                {
+                    if (key != id && IsValleyPowerupAmmo(key) && counts[key] > 0)
+                    {
+                        counts[key] = 0;
+                        ReplacedValleyAmmo = key;
+                    }
+                }
             }
             byte existing;
             counts.TryGetValue(id, out existing);
-            int cap = Mathf.Min(Capacity, 20);
-            int next = Mathf.Min(cap, existing + amount);
-            if (next <= existing) return false;
+            // Vanilla ReplaceWithQuicksilverAmmo: adding same type returns false if already at cap;
+            // replacing a different slot-2 powerup resets count to min(cap, amount).
+            int baseCount = ReplacedValleyAmmo != Identifiable.Id.NONE ? 0 : existing;
+            int next = Mathf.Min(cap, baseCount + amount);
+            if (ReplacedValleyAmmo == Identifiable.Id.NONE && next <= existing) return false;
             counts[id] = (byte)next;
             Changed = id;
             return true;

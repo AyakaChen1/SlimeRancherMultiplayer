@@ -90,6 +90,7 @@ namespace SlimeRancherMultiplayer
                 RemoteAvatar guestAv = new RemoteAvatar("Guest");
                 guestAv.Apply(new WorldFrame { X = origin.x, Y = origin.y - 1.5f, Z = origin.z, Sequence = 1 }, Time.realtimeSinceStartup);
                 guestAv.Aim = fwd;
+                GameObject catcherGo = null;
                 try
                 {
                     SetAllowDupe(false);
@@ -101,14 +102,54 @@ namespace SlimeRancherMultiplayer
                     byte packed = (byte)(((int)SiloStorage.StorageType.NON_SLIMES << 4) | 0);
                     WorldSyncFrame req = new WorldSyncFrame { Session = 2010, Action = WorldSyncAction.RequestPlotTake, Location = plotKey, State = packed };
 
-                    // Case A: Physical ejection on stock=1 (silo=0, world=1, bag=0 while in flight!).
                     RanchWorldSync ws = new RanchWorldSync();
+                    // Fail-closed: NO matching loaded SiloCatcher MUST refuse and preserve stock=1!
+                    long noCatcherId; Vector3 noCatcherPos;
+                    bool noCatcherOk = ws.HandleGuestPlotTake(scene, req, guestAv, out noCatcherId, out noCatcherPos);
+                    VerifyB20(!noCatcherOk && noCatcherId == 0 && testAmmo.slots[0].count == 1,
+                        "fail-closed: missing SiloCatcher rejected, stock=1 preserved");
+
+                    // Attach a real SiloStorage + SiloCatcher bound to this loaded LandPlotModel.
+                    catcherGo = new GameObject("SRMP_RealProbeCatcher");
+                    catcherGo.SetActive(false);
+                    catcherGo.transform.position = origin + fwd * 3.0f;
+                    SiloStorage storage = catcherGo.AddComponent<SiloStorage>();
+                    storage.type = SiloStorage.StorageType.NON_SLIMES;
+                    SiloCatcher catcher = catcherGo.AddComponent<SiloCatcher>();
+                    catcher.slotIdx = 0;
+                    HarmonyLib.AccessTools.Field(typeof(SiloStorage), "model").SetValue(storage, plot);
+                    HarmonyLib.AccessTools.Field(typeof(SiloCatcher), "storageSilo").SetValue(catcher, storage);
+                    catcherGo.SetActive(true);
+                    // Re-assign after SetActive in case Awake cleared storageSilo.
+                    HarmonyLib.AccessTools.Field(typeof(SiloStorage), "model").SetValue(storage, plot);
+                    HarmonyLib.AccessTools.Field(typeof(SiloCatcher), "storageSilo").SetValue(catcher, storage);
+
+                    // Far-away check: > 6.5m MUST refuse and preserve stock=1.
+                    guestAv.Apply(new WorldFrame { X = origin.x + 25f, Y = origin.y - 1.5f, Z = origin.z, Sequence = 2 }, Time.realtimeSinceStartup);
+                    long farId; Vector3 farPos;
+                    VerifyB20(!ws.HandleGuestPlotTake(scene, req, guestAv, out farId, out farPos) && testAmmo.slots[0].count == 1,
+                        "fail-closed: far-away guest rejected, stock=1 preserved");
+
+                    // Solid wall check: BoxCollider between guest and catcher MUST refuse and preserve stock=1.
+                    guestAv.Apply(new WorldFrame { X = origin.x, Y = origin.y - 1.5f, Z = origin.z, Sequence = 3 }, Time.realtimeSinceStartup);
+                    GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    wall.transform.position = origin + fwd * 1.5f;
+                    wall.transform.localScale = new Vector3(3f, 3f, 0.4f);
+                    wall.layer = 0;
+                    yield return new WaitForFixedUpdate();
+                    long wallId; Vector3 wallPos;
+                    VerifyB20(!ws.HandleGuestPlotTake(scene, req, guestAv, out wallId, out wallPos) && testAmmo.slots[0].count == 1,
+                        "fail-closed: solid wall blocked ejection, stock=1 preserved");
+                    UnityEngine.Object.Destroy(wall);
+                    yield return new WaitForFixedUpdate();
+
+                    // Case A: Physical ejection at real SiloCatcher chute on stock=1 (silo=0, world=1, bag=0 while in flight!).
                     long ejectedId;
                     Vector3 ejectedPos;
                     bool ejected = ws.HandleGuestPlotTake(scene, req, guestAv, out ejectedId, out ejectedPos);
                     int siloLeft = testAmmo.slots[0] == null ? 0 : testAmmo.slots[0].count;
                     VerifyB20(ejected && ejectedId > 0 && siloLeft == 0,
-                        "CaseA physical eject actorId=" + ejectedId + " pos=" + ejectedPos.ToString("F2") + " siloLeft=" + siloLeft + " (in-flight)");
+                        "CaseA physical eject at real SiloCatcher actorId=" + ejectedId + " pos=" + ejectedPos.ToString("F2") + " siloLeft=" + siloLeft);
 
                     // Case C: Duplicate / second-guest request on depleted slot MUST fail (total stays 1).
                     long dupId; Vector3 dupPos;
@@ -152,6 +193,7 @@ namespace SlimeRancherMultiplayer
                 }
                 finally
                 {
+                    if (catcherGo != null) UnityEngine.Object.Destroy(catcherGo);
                     plot.siloAmmo = prevSilo;
                     SetAllowDupe(prevDupe);
                     guestAv.Remove();

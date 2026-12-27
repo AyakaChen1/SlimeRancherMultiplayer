@@ -1,6 +1,6 @@
-# 一代 Steam 双人联机知识图谱（20 收集器物理出仓版 · `srmp/35` · 基于 08 基线 `d68b9d3`）
+# 一代 Steam 双人联机知识图谱（24f 真实迅捷峡谷双向扣减与防重版 · `srmp/35` · 基于 08 基线 `d68b9d3`）
 
-> 20 返工实修（`V04/V25/V18`）：`HandleGuestPlotTake` 改为先在出货口生成真实物理实体（`SRBehaviour.InstantiateActor`）再扣仓并赋予弹出速度（失败不丢货）；`TryTakeFromCatcher` 移除满包阻断与假 `captureFX`；双进程 `Batch20CollectorPair` 实证 `actorId=511` 在途镜像、`CaseC` 拒重复、`CaseB` 满包拉出 `actorId=512` 不吞货，总量守恒。最新推荐包：[SlimeRancher-Duo-20-Collector.zip](../../SlimeRancher-Duo-20-Collector.zip)（`srmp/35`）。
+> 24f 批真实 `VALLEY` `QUICKSILVER_PLORT` 交付与双向扣减防重（`Z11`）：查明原版交付对象为 `ExchangeAcceptor` + `ExchangeDirector.TryAccept(MOCHI_RECUR)`（非普通市场），当前构建门槛为 `10`（类默认 `5`）。实修 `SharedValley09b.cs` 允许 `hostTotal=0` 并双向对齐 `NIMBLE_VALLEY` 槽 `0` + 新增 `SyncHostValleyPlortLedger`。双进程 `Valley24fDeliveryPair` **37s PASS**（`9->10->0` 双向同步、拒旧包重放 `seq=1`、客机重复 `TryAccept` 被拦、退 `HOME` 再进 `VALLEY` 保持 `0`）；仍待实机验证莫西庄园场景 `Awarder` 发奖胶囊与非无头画面/音效/Steam。最新推荐包：[SlimeRancher-Duo-24f-Valley.zip](../../SlimeRancher-Duo-24f-Valley.zip)（`srmp/35`）。
 > 09–18 状态汇总：**18 实修** F22（`Extractor.SpawnItem` → `Effect.ExtractorEject`）、F19（`SiloCatcher(REFINERY)` → `Effect.RefineryStore`）；**15b/15c/16 实修** F03 / F17 / F32（非致死 `TarrWater` 与致死 `TarrDissipate` 分离）/ Z30 / V01 / V02 / V24；**此前已修/验** P13 / P10 / P31 / Z23 / Z28 / Z11（组件级）/ V04 / V05 / V26 / C07 / C08 & C29。详见 [DUO-STATUS.md](DUO-STATUS.md)。
 
 > 用途：面向后续小步增量修复与复核的静态索引。仅基于本地源码静态查证，**不宣称已复现任何实玩问题**。

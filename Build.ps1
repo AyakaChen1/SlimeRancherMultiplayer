@@ -70,6 +70,13 @@ if ($PairTest) {
     $flags += (Join-Path $PSScriptRoot 'Tests/Batch16Probe.cs')
     $flags += (Join-Path $PSScriptRoot 'Tests/Batch19_20Probe.cs')
     $flags += (Join-Path $PSScriptRoot 'Tests/Batch20CollectorPairProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Batch21_23Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Valley24Probe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Valley24bPairProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/ValleyFullPairProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Valley24dPairProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Valley24eCollectorPairProbe.cs')
+    $flags += (Join-Path $PSScriptRoot 'Tests/Valley24fDeliveryPairProbe.cs')
 }
 & $compiler @flags
 if ($LASTEXITCODE -ne 0) { throw "Mod compilation failed ($LASTEXITCODE)." }

@@ -638,33 +638,32 @@ namespace SlimeRancherMultiplayer
                     break;
                 }
             }
-            if (matchedCatcher != null && requester != null &&
-                (matchedCatcher.transform.position - requester.Position).sqrMagnitude > 6.5f * 6.5f)
+            if (matchedCatcher == null || requester == null)
                 return false;
+
+            Vector3 toCatcher = matchedCatcher.transform.position - (requester.Position + Vector3.up * 1.4f);
+            if (toCatcher.sqrMagnitude > 6.5f * 6.5f) return false;
+            // V24/V04: Enforce vanilla WeaponVacuum occlusion mask (-536887557) on host side too.
+            float dist = toCatcher.magnitude;
+            if (dist > 0.25f)
+            {
+                foreach (var hit in Physics.RaycastAll(requester.Position + Vector3.up * 1.4f, toCatcher / dist, dist,
+                    -536887557, QueryTriggerInteraction.Ignore))
+                {
+                    if (hit.collider == null || hit.collider.isTrigger) continue;
+                    if (hit.transform.GetComponentInParent<RemoteBody>() != null) continue;
+                    if (hit.transform.GetComponentInParent<SiloCatcher>() != null) continue;
+                    if (hit.distance < dist - 0.35f) return false;
+                }
+            }
 
             GameObject prefab = GameContext.Instance.LookupDirector.GetPrefab(slot.id);
             if (prefab == null) return false;
 
-            Vector3 popDir = Vector3.up;
-            if (matchedCatcher != null)
-            {
-                spawnedPos = matchedCatcher.transform.position + matchedCatcher.transform.forward * 0.45f + Vector3.up * 0.25f;
-                popDir = matchedCatcher.transform.forward * 0.7f + Vector3.up * 0.7f;
-                if (requester != null)
-                {
-                    Vector3 toPeer = (requester.Position + Vector3.up * 1.4f) - spawnedPos;
-                    if (toPeer.sqrMagnitude > 0.04f) popDir = (toPeer.normalized * 0.8f + Vector3.up * 0.35f).normalized;
-                }
-            }
-            else if (requester != null)
-            {
-                spawnedPos = requester.Position + requester.Aim.normalized * 1.6f + Vector3.up * 1.3f;
-                popDir = Vector3.up * 0.4f;
-            }
-            else
-            {
-                return false;
-            }
+            spawnedPos = matchedCatcher.transform.position + matchedCatcher.transform.forward * 0.45f + Vector3.up * 0.25f;
+            Vector3 popDir = matchedCatcher.transform.forward * 0.7f + Vector3.up * 0.7f;
+            Vector3 toPeer = (requester.Position + Vector3.up * 1.4f) - spawnedPos;
+            if (toPeer.sqrMagnitude > 0.04f) popDir = (toPeer.normalized * 0.8f + Vector3.up * 0.35f).normalized;
 
             // V04/V25/V18: Spawn the real physical actor FIRST; decrement silo ONLY on success (never lose stock).
             GameObject actor = SRBehaviour.InstantiateActor(prefab, scene.RegionRegistry.GetCurrentRegionSetId(), spawnedPos, Quaternion.identity);
