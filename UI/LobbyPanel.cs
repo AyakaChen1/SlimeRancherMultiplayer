@@ -29,7 +29,8 @@ namespace SlimeRancherMultiplayer
         private bool focusOnOpen;
         private readonly List<string> focusOrder = new List<string>();
         private string pendingAction;
-        private bool russified;
+        private int lang;
+        private bool russified { get { return lang == LobbyLocale.Russian; } }
         private Action menuAction;
         private readonly List<LobbyMember> roster = new List<LobbyMember>();
         private float refreshPeersAt;
@@ -78,7 +79,7 @@ namespace SlimeRancherMultiplayer
             int pack = Array.IndexOf(args, "-srmp-pack");
             if (pack >= 0 && pack + 1 < args.Length && System.Text.RegularExpressions.Regex.IsMatch(args[pack+1], "^[A-F0-9]{16}$"))
                 LobbyProtocol.Marker = LobbyProtocol.Protocol + "-" + args[pack+1];
-            russified = PlayerPrefs.GetInt("SRMP.ru", Application.systemLanguage == SystemLanguage.Russian ? 1 : 0) != 0;
+            lang = LobbyLocale.Load();
             reduceMotion = PlayerPrefs.GetInt("SRMP.reduceMotion", 0) != 0;
             diagnostics=PlayerPrefs.GetInt("SRMP.stats",0)!=0;
             LobbyProtocol.TryReadLaunchLobby(args, out launchLobby);
@@ -1520,14 +1521,9 @@ namespace SlimeRancherMultiplayer
             }
         }
 
-        private string L(string russian, string english) { return russified ? russian : english; }
+        private string L(string russian, string english) { return LobbyLocale.Select(lang, russian, english); }
 
-        private string TranslateStatus(string status)
-        {
-            if (string.IsNullOrEmpty(status)) return "";
-            int cut = status.IndexOf(" / ", StringComparison.Ordinal);
-            return cut < 0 ? status : (russified ? status.Substring(cut + 3) : status.Substring(0, cut));
-        }
+        private string TranslateStatus(string status) { return LobbyLocale.TranslateStatus(lang, status); }
 
         private void DrawHeader()
         {

@@ -1,8 +1,8 @@
-# Slime Rancher Multiplayer (`24f` / `srmp/35`)
+# Slime Rancher Multiplayer (`24g` / `srmp/35`)
 
 [简体中文](README.md) | [English](README.en.md) | **Русский**
 
-> **Актуальный релиз форка:** [SlimeRancher-Duo-24f-Valley.zip (`v24f-srmp35`)](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases/tag/v24f-srmp35) — основан на [Crunchik/SlimeRancherMultiplayer `0.9.30`](https://github.com/Crunchik/SlimeRancherMultiplayer/tree/83f6bfad8462750efde758d161090c7b491dc005). Оба игрока должны использовать одну сборку `srmp/35` (несовместимо с `0.9.30`). Подробности и статус проверок: [DUO-STATUS.md](Documentation/DUO-STATUS.md).
+> **Актуальный релиз форка:** [SlimeRancher-Duo-24g-i18n.zip (`v24g-i18n-srmp35`)](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases/tag/v24g-i18n-srmp35) — добавлена полная локализация интерфейса **EN / RU / 简体中文** (автоопределение + переключатель в `F8 → Настройки`). Основан на [Crunchik/SlimeRancherMultiplayer `0.9.30`](https://github.com/Crunchik/SlimeRancherMultiplayer/tree/83f6bfad8462750efde758d161090c7b491dc005). Оба игрока должны использовать одну сборку `srmp/35`. Подробности: [DUO-STATUS.md](Documentation/DUO-STATUS.md).
 
 ---
 

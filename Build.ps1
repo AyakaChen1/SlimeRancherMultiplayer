@@ -38,7 +38,7 @@ $sources = @(Get-ChildItem -LiteralPath @((Join-Path $PSScriptRoot 'Core'),
 $target = Join-Path $OutputPath 'SlimeRancherMultiplayer'
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 $dll = Join-Path $target 'SlimeRancherMultiplayer.dll'
-$flags = @('/nologo', '/target:library', '/nostdlib+', '/noconfig', '/optimize+', '/warnaserror+', "/out:$dll")
+$flags = @('/nologo', '/target:library', '/nostdlib+', '/noconfig', '/optimize+', '/warnaserror+', '/utf8output', '/codepage:65001', "/out:$dll")
 $flags += @($references | ForEach-Object { "/reference:$_" })
 $flags += @($sources | ForEach-Object { $_.FullName })
 if ($PairTest) {

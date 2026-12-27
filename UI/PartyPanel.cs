@@ -28,7 +28,7 @@ namespace SlimeRancherMultiplayer
             if(diagnostics && service.InLobby && now>=nextStats)
             {
                 nextStats=now+.5f;
-                stats=transport.Traffic(russified)+"\n"+L("Потери позиций ","Pose loss ")+ranch.PacketLoss()
+                stats=transport.Traffic(lang)+"\n"+L("Потери позиций ","Pose loss ")+ranch.PacketLoss()
                     +L("    Ошибки пакетов ","    Packet errors ")+transport.PacketErrors+
                     L("    Сбои синхр. ","    Sync faults ")+ranch.SyncErrors;
             }
@@ -86,8 +86,8 @@ namespace SlimeRancherMultiplayer
         {
             GUILayout.Label(L("Настройки","Settings"),theme.Title);
             GUILayout.Space(14);
-            if(Button("language",L("Язык     Русский","Language     English"),false,GUILayout.Height(46)))
-                menuAction=()=>{russified=!russified;PlayerPrefs.SetInt("SRMP.ru",russified?1:0);};
+            if(Button("language",LobbyLocale.LanguageButtonLabel(lang),false,GUILayout.Height(46)))
+                menuAction=()=>{lang=LobbyLocale.Next(lang);LobbyLocale.Save(lang);};
             if(Button("motion",reduceMotion?L("Анимация выключена","Motion off"):L("Анимация включена","Motion on"),false,GUILayout.Height(46)))
                 menuAction=ToggleMotion;
             bool isGuest = service != null && service.InLobby && !service.IsHost;

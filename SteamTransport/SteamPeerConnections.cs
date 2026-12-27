@@ -244,7 +244,9 @@ namespace SlimeRancherMultiplayer
             PacketErrors++;
             return false;
         }
-        internal string Traffic(bool ru)
+        internal string Traffic(bool ru) { return Traffic(ru ? 1 : 0); }
+
+        internal string Traffic(int lang)
         {
             int ping=-1;
             float upload=0,download=0;
@@ -256,9 +258,12 @@ namespace SlimeRancherMultiplayer
                 upload+=status.m_flOutBytesPerSec;
                 download+=status.m_flInBytesPerSec;
             }
-            return (ping<0?"—":ping.ToString()) + (ru?" мс    Вход ":" ms    In ") +
-                (download/1024).ToString("0.0") + (ru?"    Выход ":"    Out ") +
-                (upload/1024).ToString("0.0") + (ru?" КБ/с":" KB/s");
+            string p = ping < 0 ? "—" : ping.ToString();
+            string down = (download / 1024).ToString("0.0");
+            string up = (upload / 1024).ToString("0.0");
+            if (lang == 1) return p + " мс    Вход " + down + "    Выход " + up + " КБ/с";
+            if (lang == 2) return p + " 毫秒    接收 " + down + "    发送 " + up + " KB/秒";
+            return p + " ms    In " + down + "    Out " + up + " KB/s";
         }
 
         internal bool SendChat(string text)
