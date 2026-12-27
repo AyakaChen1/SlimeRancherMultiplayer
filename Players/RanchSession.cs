@@ -886,12 +886,10 @@ namespace SlimeRancherMultiplayer
 
         internal static void ApplyGuestCapture(EntityMirrors mirrors, SceneContext scene, WorldFrame update)
         {
+            // EntityMirrors.Collect already plays vac.captureFX once when the mirror enters the nozzle.
             mirrors.Collect(update.Actor, scene);
             if (scene != null && scene.TutorialDirector != null)
                 scene.TutorialDirector.OnVac((Identifiable.Id)update.Species);
-            var vac = scene != null && scene.Player != null ? scene.Player.GetComponentInChildren<WeaponVacuum>() : null;
-            if (vac != null && !Application.isBatchMode && vac.captureFX != null && vac.vacOrigin != null)
-                SRBehaviour.SpawnAndPlayFX(vac.captureFX, vac.vacOrigin, Vector3.zero, Quaternion.identity);
         }
 
         private void ReceiveEntities(EntityFrame snapshot)

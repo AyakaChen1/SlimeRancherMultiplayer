@@ -331,6 +331,8 @@ namespace SlimeRancherMultiplayer
         private static bool CanBePulled(Transform actor, ActorModel model, Vacuumable vacuum, Rigidbody body, RemoteAvatar requester = null)
         {
             if (vacuum == null || body == null || vacuum.isCaptive()) return false;
+            // Vanilla Quicksilver Slimes cannot be vac-pulled or held; pulling them traps them at the nozzle.
+            if (model.ident == Identifiable.Id.QUICKSILVER_SLIME) return false;
             bool large = IsHoldableLarge(model.ident) || vacuum.size != Vacuumable.Size.NORMAL;
             if (vacuum.size != Vacuumable.Size.NORMAL && !IsHoldableLarge(model.ident)) return false;
             if (vacuum.isHeld())
@@ -891,7 +893,7 @@ namespace SlimeRancherMultiplayer
             bool slime = Identifiable.IsSlime(species);
             var lookup = GameContext.Instance == null ? null : GameContext.Instance.LookupDirector;
             var bird = Identifiable.IsAnimal(species) && !slime;
-            var canonical = (slime || bird) && lookup != null ? lookup.GetPrefab(species) : null;
+            var canonical = (slime || bird || Identifiable.IsPlort(species)) && lookup != null ? lookup.GetPrefab(species) : null;
             Contact.Animal(root, canonical != null ? canonical : prefab, species);
             var assets = root.AddComponent<ReplicaResources>();
             if (prefab != null) assets.SourceScale = Mathf.Max(.001f, Mathf.Abs(prefab.transform.lossyScale.x));
@@ -940,6 +942,10 @@ namespace SlimeRancherMultiplayer
                 visible = CopyRenderers(canonical != null ? canonical : prefab, visualRoot, assets, bird);
             if(visible==0 && !Application.isBatchMode)
             {
+                if (missingVisuals.Add(species))
+                    Debug.LogWarning("[SRMP] Placeholder fallback for " + species +
+                        " canonical=" + (canonical == null ? "null" : canonical.name) +
+                        " prefab=" + (prefab == null ? "null" : prefab.name));
                 var shape=GameObject.CreatePrimitive(Identifiable.IsPlort(species)?PrimitiveType.Cube:PrimitiveType.Sphere);
                 shape.name="SRMP 3D placeholder";
                 shape.GetComponent<Collider>().enabled=false;

@@ -19,7 +19,7 @@ namespace SlimeRancherMultiplayer
         private const byte ValleyOpRequestExtend = 4;
         private const byte ValleyOpPlortCollected = 5;
         private const float ValleyActivateMaxDistSq = 18f * 18f;
-        private const float ValleyPadMaxDistSq = 14f * 14f;
+        private const float ValleyPadMaxDistSq = 28f * 28f;
         private const int ValleyMaxAmmoPerPickup = 100;
 
         private static readonly FieldInfo GenModelField =
@@ -390,7 +390,14 @@ namespace SlimeRancherMultiplayer
                     }
                     if (matchedPad != null) break;
                 }
-                if (matchedPad == null || matchedCount <= 0) return false;
+                if (matchedPad == null || matchedCount <= 0)
+                {
+                    // Reconcile guest back to host's authoritative tempBag so guest UI never shows phantom ammo.
+                    GuestBag rejectBag = GetActiveBagForPlayer(sender);
+                    if (rejectBag != null && transport != null && transport.IsListening)
+                        transport.SendWorldTo(sender, rejectBag.State(session, ammoId));
+                    return false;
+                }
 
                 OnTempAmmoPeerRegionChanged(sender, (int)RegionRegistry.RegionSetId.VALLEY);
                 GuestBag tempBag = GetActiveBagForPlayer(sender);
@@ -398,7 +405,15 @@ namespace SlimeRancherMultiplayer
                 lastValleyActionSeqByPeer[sender] = f.Sequence;
                 if (scene.TimeDirector != null)
                     lastValleyReplacerUntil[matchedPad.GetInstanceID()] = scene.TimeDirector.HoursFromNow(Mathf.Max(0.01f, matchedPad.cooldownHours));
-                return tempBag.ClaimTempAmmo(ammoId, matchedCount);
+                bool claimed = tempBag.ClaimTempAmmo(ammoId, matchedCount);
+                if (transport != null && transport.IsListening)
+                {
+                    if (tempBag.ReplacedValleyAmmo != Identifiable.Id.NONE)
+                        transport.SendWorldTo(sender, tempBag.State(session, tempBag.ReplacedValleyAmmo));
+                    if (claimed)
+                        transport.SendWorldTo(sender, tempBag.State(session, ammoId));
+                }
+                return claimed;
             }
 
             if (op == ValleyOpRequestExtend)
@@ -505,9 +520,11 @@ namespace SlimeRancherMultiplayer
                 {
                     if (!valleyAmmo.MaybeAddToSlot(Identifiable.Id.QUICKSILVER_PLORT, null)) break;
                 }
-                Debug.Log("[SRMP VALLEY] guest synced QUICKSILVER_PLORT slot0 " + before + "->" + valleyAmmo.GetSlotCount(0) +
-                    " (hostTotal=" + hostTotal + ")");
-                return valleyAmmo.GetSlotCount(0) == hostTotal;
+                int afterSlot0 = valleyAmmo.GetSlotCount(0);
+                if (before != afterSlot0)
+                    Debug.Log("[SRMP VALLEY] guest synced QUICKSILVER_PLORT slot0 " + before + "->" + afterSlot0 +
+                        " (hostTotal=" + hostTotal + ")");
+                return afterSlot0 == hostTotal;
             }
             if (op != ValleyOpState) return false;
 

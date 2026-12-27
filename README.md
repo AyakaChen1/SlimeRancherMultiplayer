@@ -1,10 +1,10 @@
-# Slime Rancher Multiplayer · 双人联机（`24g` / `srmp/35`）
+# Slime Rancher Multiplayer · 双人联机（`24h` / `srmp/35`）
 
 **简体中文** | [English](README.en.md) | [Русский](README.ru.md)
 
 适用于 Windows 版 Steam《Slime Rancher》一代的双人联机模组分支，基于上游 [Crunchik/SlimeRancherMultiplayer](https://github.com/Crunchik/SlimeRancherMultiplayer/tree/83f6bfad8462750efde758d161090c7b491dc005)（`0.9.30`）持续迭代。两人请使用**同一构建**（当前协议：`srmp/35`）；本分支与上游 `0.9.30` 协议不兼容，无法混连。
 
-**[下载最新 Release：`SlimeRancher-Duo-24g-i18n.zip`](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases/tag/v24g-i18n-srmp35)** · [全部版本](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases)
+**[下载最新 Release：`SlimeRancher-Duo-24h-Fixes.zip`](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases/tag/v24h-fixes-srmp35)** · [全部版本](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases)
 
 ![Slime Rancher Multiplayer 启动器预览](Documentation/images/launcher-0.9.9-rounded.png)
 

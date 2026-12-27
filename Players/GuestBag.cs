@@ -151,10 +151,16 @@ namespace SlimeRancherMultiplayer
             Changed = id;
             return true;
         }
+        internal byte GetCountForSync(Identifiable.Id id)
+        {
+            byte count;
+            return counts.TryGetValue(id, out count) ? count : (byte)0;
+        }
+
         internal WorldFrame State(ulong session, Identifiable.Id id)
         {
             return new WorldFrame { Kind = WorldMessage.Inventory, Session = session, Sequence = ++revision,
-                Species = (short)id, Count = counts[id] };
+                Species = (short)id, Count = GetCountForSync(id) };
         }
         internal IEnumerable<WorldFrame> Snapshot(ulong session)
         {
