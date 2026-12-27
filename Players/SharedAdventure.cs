@@ -31,11 +31,6 @@ namespace SlimeRancherMultiplayer
             if (oasisSetLive != null)
                 h.Patch(oasisSetLive,
                     prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "GuardGuestOasisSetLive")));
-
-            MethodInfo genActivate = AccessTools.Method(typeof(QuicksilverEnergyGenerator), "Activate");
-            if (genActivate != null)
-                h.Patch(genActivate,
-                    prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "GuardGuestGeneratorActivate")));
         }
 
         private void ResetAdventure()
@@ -85,13 +80,6 @@ namespace SlimeRancherMultiplayer
         // Guests must not locally call Oasis.SetLive(false), which spawns duplicate wild actors
         // and increments ACTIVATED_OASES. Host state arrives via WorldSyncAction.OasisState -> SetModel(immediate: true).
         private static bool GuardGuestOasisSetLive()
-        {
-            return !GuestVacuumActive;
-        }
-
-        // QuicksilverEnergyGenerator resides in VALLEY (isolated by InDifferentWorld).
-        // Prevent guests from starting an unsynchronized local race timer.
-        private static bool GuardGuestGeneratorActivate()
         {
             return !GuestVacuumActive;
         }

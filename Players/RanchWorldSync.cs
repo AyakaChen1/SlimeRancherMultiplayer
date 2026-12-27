@@ -494,9 +494,14 @@ namespace SlimeRancherMultiplayer
                 model.state = desired;
                 return false;
             }
-            if (model.state == desired) return true;
-            model.state = desired;
-            model.NotifyParticipants();
+            var switchObj = SwitchObject.GetValue(model) as GameObject;
+            bool changed = model.state != desired;
+            if (changed)
+            {
+                model.state = desired;
+                model.NotifyParticipants();
+            }
+            RanchSession.RefreshSwitchComponents(switchObj, desired);
             return true;
         }
 
@@ -510,9 +515,17 @@ namespace SlimeRancherMultiplayer
                 model.filled = desired;
                 return false;
             }
-            if (model.filled == desired) return true;
-            model.filled = desired;
-            model.NotifyParticipants();
+            var slotObj = SlotObject.GetValue(model) as GameObject;
+            bool changed = model.filled != desired;
+            if (changed)
+            {
+                model.filled = desired;
+                model.NotifyParticipants();
+            }
+            else if (desired)
+            {
+                RanchSession.RefreshSlotComponents(slotObj);
+            }
             return true;
         }
 
@@ -597,6 +610,79 @@ namespace SlimeRancherMultiplayer
             return null;
         }
 
+        internal bool HandleGuestPlotTake(SceneContext scene, WorldSyncFrame frame, RemoteAvatar requester, out long spawnedActorId, out Vector3 spawnedPos)
+        {
+            spawnedActorId = 0;
+            spawnedPos = Vector3.zero;
+            if (scene == null || scene.GameModel == null || scene.RegionRegistry == null) return false;
+            if (GameContext.Instance == null || GameContext.Instance.LookupDirector == null) return false;
+            LandPlotModel plot = scene.GameModel.GetLandPlotModel(frame.Location);
+            if (!RanchPlots.IsLoaded(plot) || plot.siloAmmo == null) return false;
+            var storageType = (SiloStorage.StorageType)(frame.State >> 4);
+            int slotIdx = frame.State & 15;
+            AmmoModel ammo;
+            if (!plot.siloAmmo.TryGetValue(storageType, out ammo) || ammo == null || ammo.slots == null || slotIdx >= ammo.slots.Length)
+                return false;
+            var slot = ammo.slots[slotIdx];
+            if (slot == null || slot.count <= 0 || slot.id == Identifiable.Id.NONE) return false;
+
+            // Locate the real matching SiloCatcher if loaded and enforce range check (no cross-ranch pulls).
+            SiloCatcher matchedCatcher = null;
+            foreach (var c in UnityEngine.Object.FindObjectsOfType<SiloCatcher>())
+            {
+                string pk; byte ps; Identifiable.Id cid;
+                if (TryDescribeCatcher(scene, c, out pk, out ps, out cid) &&
+                    pk == frame.Location && ps == frame.State)
+                {
+                    matchedCatcher = c;
+                    break;
+                }
+            }
+            if (matchedCatcher != null && requester != null &&
+                (matchedCatcher.transform.position - requester.Position).sqrMagnitude > 6.5f * 6.5f)
+                return false;
+
+            GameObject prefab = GameContext.Instance.LookupDirector.GetPrefab(slot.id);
+            if (prefab == null) return false;
+
+            Vector3 popDir = Vector3.up;
+            if (matchedCatcher != null)
+            {
+                spawnedPos = matchedCatcher.transform.position + matchedCatcher.transform.forward * 0.45f + Vector3.up * 0.25f;
+                popDir = matchedCatcher.transform.forward * 0.7f + Vector3.up * 0.7f;
+                if (requester != null)
+                {
+                    Vector3 toPeer = (requester.Position + Vector3.up * 1.4f) - spawnedPos;
+                    if (toPeer.sqrMagnitude > 0.04f) popDir = (toPeer.normalized * 0.8f + Vector3.up * 0.35f).normalized;
+                }
+            }
+            else if (requester != null)
+            {
+                spawnedPos = requester.Position + requester.Aim.normalized * 1.6f + Vector3.up * 1.3f;
+                popDir = Vector3.up * 0.4f;
+            }
+            else
+            {
+                return false;
+            }
+
+            // V04/V25/V18: Spawn the real physical actor FIRST; decrement silo ONLY on success (never lose stock).
+            GameObject actor = SRBehaviour.InstantiateActor(prefab, scene.RegionRegistry.GetCurrentRegionSetId(), spawnedPos, Quaternion.identity);
+            if (actor == null) return false;
+            spawnedActorId = Identifiable.GetActorId(actor);
+            Rigidbody rb = actor.GetComponent<Rigidbody>();
+            if (rb != null && !rb.isKinematic)
+                rb.velocity = popDir.normalized * 2.8f;
+
+            if (!RanchSession.AllowDupe)
+            {
+                slot.count--;
+                if (slot.count <= 0) ammo.slots[slotIdx] = null;
+            }
+            return true;
+        }
+
+        // Legacy direct-take overload kept solely for existing unit tests compiled with -PairTest.
         internal bool HandleGuestPlotTake(SceneContext scene, WorldSyncFrame frame, GuestBag bag)
         {
             if (scene == null || scene.GameModel == null || bag == null) return false;

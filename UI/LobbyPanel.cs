@@ -426,6 +426,61 @@ namespace SlimeRancherMultiplayer
                     if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeSaveReliability08(scene)); }
                     return;
                 }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-09-world") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeWorld09(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-09-world-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeWorld09Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-09b-valley") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley09b(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-09b-valley-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley09bPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-10-vacuum") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVacuum10(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-13-vacuum") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVacuum13(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-14-15") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeEco14Final15(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-15c") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeRework15c(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-16-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeBatch16Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-19-20") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeBatch19_20(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-20-collector-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeBatch20CollectorPair(scene)); }
+                    return;
+                }
                 if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-e2e-extractor") >= 0)
                 {
                     if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeExtractorE2E(scene)); }

@@ -206,6 +206,17 @@ namespace SlimeRancherMultiplayer
                 flags |= ZoneStatePayload.FlagAllowSeparateInHome;
                 flags |= ZoneStatePayload.FlagAllowWilds;
             }
+            if (scene != null && scene.TutorialDirector != null &&
+                scene.TutorialDirector.IsCompleted(TutorialDirector.Id.MARKET))
+            {
+                flags |= ZoneStatePayload.FlagMarketTutorialDone;
+            }
+            if (scene != null && scene.GameModel != null && scene.GameModel.GetWorldModel() != null)
+            {
+                int fsMode = (int)scene.GameModel.GetWorldModel().currFirestormMode;
+                if (fsMode >= 1 && fsMode <= 2)
+                    flags |= (byte)((fsMode << ZoneStatePayload.FirestormModeShift) & ZoneStatePayload.FirestormModeMask);
+            }
 
             return new ZoneStatePayload
             {
@@ -271,6 +282,8 @@ namespace SlimeRancherMultiplayer
             lastZoneStateSeq = frame.Sequence;
             hasReceivedZoneState = true;
             currentZoneState = payload;
+            ApplyHostMarketTutorialState(scene, (payload.Flags & ZoneStatePayload.FlagMarketTutorialDone) != 0);
+            ApplyHostFirestormMode(scene, (payload.Flags & ZoneStatePayload.FirestormModeMask) >> ZoneStatePayload.FirestormModeShift);
         }
     }
 }

@@ -98,7 +98,8 @@ namespace SlimeRancherMultiplayer
         private static void SyncGuestInput(WeaponVacuum __instance)
         {
             if (!RanchSession.GuestVacuumActive && !SmokeInput.HasValue) return;
-            bool pressed = SmokeInput ?? RanchSession.GuestVacHeld;
+            // V02: Turn off suction vacMode while locked onto a large object so the vac cone FX doesn't stay stuck on.
+            bool pressed = SmokeInput ?? (RanchSession.GuestVacHeld && !RanchSession.GuestLocked);
             object current = mode.GetValue(__instance);
             if (pressed && current.Equals(idle)) mode.SetValue(__instance, suction);
             if (!pressed && current.Equals(suction)) mode.SetValue(__instance, idle);

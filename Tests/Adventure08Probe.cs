@@ -129,9 +129,10 @@ namespace SlimeRancherMultiplayer
                 GuestVacuumActive = true;
                 try
                 {
+                    bool genStarted = false;
                     VerifyAdv08(!GuardGuestPuzzleSlotTrigger()
                         && !GuardGuestOasisSetLive()
-                        && !GuardGuestGeneratorActivate(),
+                        && !GuardValleyGeneratorActivate(null, ref genStarted),
                         "guest guards block local PuzzleSlot/Oasis/QuicksilverEnergyGenerator triggers");
                 }
                 finally

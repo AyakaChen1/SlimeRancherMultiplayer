@@ -395,11 +395,12 @@ namespace SlimeRancherMultiplayer
             return Identifiable.IsAnimal(id) || Identifiable.IsSlime(id) || Identifiable.IsPlort(id)
                 || Identifiable.IsFood(id) || Identifiable.IsToy(id) || Identifiable.IsCraft(id)
                 || IsCrate(id) || id == Identifiable.Id.KOOKADOBA_BALL
+                || id == Identifiable.Id.KOOKADOBA_FRUIT || id == Identifiable.Id.LEMON_PHASE
                 || Identifiable.IsEcho(id) || Identifiable.IsEchoNote(id)
                 || Identifiable.IsOrnament(id) || Identifiable.IsFashion(id);
         }
 
-        internal const int PullLimit = 3;
+        internal const int PullLimit = 6;
         private readonly float[] pullScores = new float[PullLimit];
         internal long ActiveHeldLarge { get; private set; }
         internal float ActiveHeldUntil { get; private set; }
@@ -527,8 +528,10 @@ namespace SlimeRancherMultiplayer
             Vector3 movement = from - point;
             float maxDistSq = large ? 196f : 110f;
             if (movement.sqrMagnitude > maxDistSq) return false;
+            // V24: Match vanilla WeaponVacuum occlusion mask (-536887557) so corral barriers don't block suction
+            // while solid walls still occlude.
             foreach (var contact in Physics.RaycastAll(from, -movement.normalized, movement.magnitude,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                -536887557, QueryTriggerInteraction.Ignore))
             {
                 if (contact.transform.IsChildOf(actor) || contact.transform.GetComponent<RemoteBody>() != null ||
                     contact.transform.GetComponent<ReplicaResources>() != null ||
@@ -836,6 +839,33 @@ namespace SlimeRancherMultiplayer
             lastSnapshot = now;
             BeginGuestWorld(scene);
             return true;
+        }
+
+        internal string DescribeActor(SceneContext scene, long id, Vector3 around, byte zone)
+        {
+            if (scene == null || scene.GameModel == null) return "no-scene";
+            ActorModel model;
+            bool inModel = scene.GameModel.AllActors().TryGetValue(id, out model) && model != null;
+            bool mirrored = mirrors.ContainsKey(id);
+            if (!inModel)
+                return "id=" + id + " inModel=false mirrored=" + mirrored;
+            bool supported = Supports(model.ident);
+            Transform tr = ActorTransform.GetValue(model) as Transform;
+            bool active = tr != null && tr.gameObject.activeInHierarchy;
+            float distSq = tr != null ? (tr.position - around).sqrMagnitude : -1f;
+            float priority = 0f;
+            bool inWindow = false;
+            if (active && (byte)model.currRegionSetId == zone)
+            {
+                foreach (ReplicationWindow w in windows.Values)
+                {
+                    if (w != null && w.TryRank(id, distSq, zone, out priority)) { inWindow = true; break; }
+                }
+            }
+            return "id=" + id + " ident=" + model.ident + " supported=" + supported +
+                " active=" + active + " modelZone=" + (byte)model.currRegionSetId +
+                " queryZone=" + zone + " distSq=" + distSq.ToString("F1") +
+                " inWindow=" + inWindow + " mirrored=" + mirrored;
         }
 
         private void FindNearby(SceneContext scene, Vector3 around, ReplicationWindow window)

@@ -12,7 +12,8 @@ namespace SlimeRancherMultiplayer
         internal const byte Grounded = 4;
         internal const byte Sprinting = 8;
         internal const byte Jetpack = 16;
-        internal const byte All = 31;
+        internal const byte Holding = 32;
+        internal const byte All = 63;
     }
 
     internal struct WorldFrame

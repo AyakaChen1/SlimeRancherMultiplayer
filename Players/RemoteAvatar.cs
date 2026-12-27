@@ -326,7 +326,7 @@ namespace SlimeRancherMultiplayer
         internal void SetState(float pitch, byte flags)
         {
             targetPitch = Mathf.Clamp(pitch, -75f, 75f);
-            vacuuming = (flags & PoseFlags.Vacuuming) != 0;
+            vacuuming = (flags & (PoseFlags.Vacuuming | PoseFlags.Holding)) != 0;
             bool shooting = (flags & PoseFlags.Shooting) != 0;
             thrust = (flags & PoseFlags.Jetpack) != 0;
             grounded = !thrust && (flags & PoseFlags.Grounded) != 0;

@@ -107,6 +107,10 @@ namespace SlimeRancherMultiplayer
             if(Button("diagnostics",diagnostics?L("Скрыть статистику","Hide network stats"):L("Показать статистику","Show network stats"),diagnostics,GUILayout.Height(44)))
                 menuAction=()=>{diagnostics=!diagnostics;nextStats=0;PlayerPrefs.SetInt("SRMP.stats",diagnostics?1:0);};
             GUILayout.Label(diagnostics && stats!=null?stats:L("Пинг, пропуски пакетов движения, трафик и ошибки во время игры.","Ping, pose packet loss, traffic and errors in game."),theme.Small,GUILayout.Height(60));
+            if (ranch != null && SceneContext.Instance != null && Button("entity-diag", L("Диагностика сущностей (в лог)", "Entity diagnostic (local log)"), false, GUILayout.Height(40)))
+                menuAction = () => ranch.DumpNearbyEntityDiagnostic(SceneContext.Instance);
+            if (ranch != null && !string.IsNullOrEmpty(ranch.LastEntityDiagnosticSummary))
+                GUILayout.Label(ranch.LastEntityDiagnosticSummary, theme.Small, GUILayout.Height(26));
             GUILayout.FlexibleSpace();
             if(ranch!=null && ranch.IsRunning && !service.IsHost && Button("resync",L("Получить мир заново","Resync from host"),true,GUILayout.Height(44)))
                 menuAction=()=>{ranch.Resync();page=Page.Ranch;};

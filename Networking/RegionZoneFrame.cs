@@ -17,7 +17,10 @@ namespace SlimeRancherMultiplayer
         internal const byte FlagAllowSeparateInHome = 1;
         internal const byte FlagAllowWilds = 2;
         internal const byte FlagDedicatedBagIsolation = 4;
-        internal const byte FlagValidMask = FlagAllowSeparateInHome | FlagAllowWilds | FlagDedicatedBagIsolation;
+        internal const byte FlagMarketTutorialDone = 8;
+        internal const byte FirestormModeShift = 4;
+        internal const byte FirestormModeMask = 48; // bits 4..5: FirestormActivator.Mode (0=IDLE, 1=PREPARING, 2=ACTIVE)
+        internal const byte FlagValidMask = FlagAllowSeparateInHome | FlagAllowWilds | FlagDedicatedBagIsolation | FlagMarketTutorialDone | FirestormModeMask;
         internal const int EncodedSize = 18;
 
         internal int HostRegionSetId;

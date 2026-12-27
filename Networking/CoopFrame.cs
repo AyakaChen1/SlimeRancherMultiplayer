@@ -8,7 +8,8 @@ namespace SlimeRancherMultiplayer
         Sale = 1, Chomp, Coins, Bite, Burst, Offers, Choose, StartJob, Effect, Journal,
         Order, Receipt, Ledger, Dawn, Knockout, Cleared, DroneState, DroneProgram, DronePose,
         ExtractorState, ExtractorInteract, WarpDepotState, DepotAction, SnareState, SnareAction, ToyBuy, ToyReceipt, AppearanceState,
-        SpecialQuestState, SpecialQuestAction, EcologyEvent, ZoneState, DecorizerState, DecorizerAction
+        SpecialQuestState, SpecialQuestAction, EcologyEvent, ZoneState, DecorizerState, DecorizerAction,
+        ValleyAction, ValleyState
     }
 
     internal enum RanchOrder : byte
@@ -49,12 +50,13 @@ namespace SlimeRancherMultiplayer
             frame = null;
             if (bytes == null || bytes.Length < 42 || bytes.Length > MaximumSize || bytes[0] != Kind) return false;
             var action = (CoopAction)bytes[1];
-            if (action < CoopAction.Sale || action > CoopAction.DecorizerAction ||
+            if (action < CoopAction.Sale || action > CoopAction.ValleyState ||
                 host != (action == CoopAction.Choose || action == CoopAction.StartJob || action == CoopAction.Journal ||
                          action == CoopAction.Order || action == CoopAction.Knockout || action == CoopAction.DroneProgram ||
                          action == CoopAction.ExtractorInteract ||
                          action == CoopAction.DepotAction || action == CoopAction.SnareAction || action == CoopAction.ToyBuy ||
-                         action == CoopAction.SpecialQuestAction || action == CoopAction.DecorizerAction) ||
+                         action == CoopAction.SpecialQuestAction || action == CoopAction.DecorizerAction ||
+                         action == CoopAction.ValleyAction) ||
                 (action == CoopAction.Offers || action == CoopAction.Ledger || action == CoopAction.Order ||
                  action == CoopAction.DroneState || action == CoopAction.DroneProgram || action == CoopAction.DronePose ||
                  action == CoopAction.ExtractorState || action == CoopAction.ExtractorInteract ||
@@ -63,7 +65,8 @@ namespace SlimeRancherMultiplayer
                  action == CoopAction.AppearanceState ||
                  action == CoopAction.SpecialQuestState || action == CoopAction.SpecialQuestAction ||
                  action == CoopAction.EcologyEvent || action == CoopAction.ZoneState ||
-                 action == CoopAction.DecorizerState || action == CoopAction.DecorizerAction) != (bytes.Length > 42)) return false;
+                 action == CoopAction.DecorizerState || action == CoopAction.DecorizerAction ||
+                 action == CoopAction.ValleyAction || action == CoopAction.ValleyState) != (bytes.Length > 42)) return false;
             using (var r = new BinaryReader(new MemoryStream(bytes, false)))
             {
                 r.ReadUInt16();
@@ -82,7 +85,8 @@ namespace SlimeRancherMultiplayer
                      action == CoopAction.AppearanceState ||
                      action == CoopAction.SpecialQuestState || action == CoopAction.SpecialQuestAction ||
                      action == CoopAction.EcologyEvent || action == CoopAction.ZoneState ||
-                     action == CoopAction.DecorizerState || action == CoopAction.DecorizerAction) &&
+                     action == CoopAction.DecorizerState || action == CoopAction.DecorizerAction ||
+                     action == CoopAction.ValleyAction || action == CoopAction.ValleyState) &&
                     (f.Data == null || f.Data.Length < 4 || f.Data.Length > MaximumSize - 42)) return false;
                 if (action == CoopAction.ToyReceipt && (f.Sequence == 0 || f.Value < 0 || f.Value > 3)) return false;
                 if (action == CoopAction.Receipt && (f.Actor < 1 || f.Actor > (int)RanchOrder.Sleep || f.Value < 0 || f.Value > 2)) return false;
@@ -93,7 +97,7 @@ namespace SlimeRancherMultiplayer
                 if (action == CoopAction.Chomp && (f.Value < 0 || f.Value > 2)) return false;
                 if (action == CoopAction.Burst && (f.Value < 0 || f.Value > 500 || Math.Abs(f.X) > 5 || Math.Abs(f.Y) > 5 || Math.Abs(f.Z) > 5)) return false;
                 if (action == CoopAction.Coins && (f.Value < 1 || f.Value > 6)) return false;
-                if (action == CoopAction.Effect && ((f.Value & 255) < 1 || (f.Value & 255) > 7 ||
+                if (action == CoopAction.Effect && ((f.Value & 255) < 1 || (f.Value & 255) > 13 ||
                     f.Value < 0 || (f.Value >> 8) > short.MaxValue)) return false;
                 if (host && (f.Value < 0 || f.Value > 15)) return false;
                 frame = f;

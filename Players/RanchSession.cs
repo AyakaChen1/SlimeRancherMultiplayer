@@ -411,7 +411,7 @@ namespace SlimeRancherMultiplayer
                 {
                     pose.Sequence=++sequence;
                     sentPose=pose;
-                    poseHeartbeat=now+((flags & (PoseFlags.Vacuuming|PoseFlags.Shooting|PoseFlags.Jetpack))!=0?.10f:.25f);
+                    poseHeartbeat=now+((flags & (PoseFlags.Vacuuming|PoseFlags.Holding|PoseFlags.Shooting|PoseFlags.Jetpack))!=0?.10f:.25f);
                     transport.SendWorld(pose);
                 }
                 nextPose = now + 0.03f;
@@ -504,6 +504,7 @@ namespace SlimeRancherMultiplayer
                 SendEcology(scene, refreshDoors, null);
                 SendZoneControl(scene, refreshDoors, null);
                 SendDecorizer(scene, refreshDoors, null);
+                SendValleyStates(scene, refreshDoors, null);
                 SendGordoBursts(scene, 0, refreshDoors);
                 CollectNearbyKeysForGuests(scene);
                 if(refreshDoors)nextDoorRefresh=now+15f;
@@ -619,6 +620,7 @@ namespace SlimeRancherMultiplayer
             {
                 WeaponVacuum vac = player.GetComponentInChildren<WeaponVacuum>();
                 if ((vac != null && vac.InVacMode()) || SRInput.Actions.vac.IsPressed) flags |= PoseFlags.Vacuuming;
+                if (active != null && !active.transport.IsListening && active.entities != null && active.entities.HoldingConfirmed) flags |= PoseFlags.Holding;
                 if (SRInput.Actions.attack.IsPressed) flags |= PoseFlags.Shooting;
             }
             var controller = player.GetComponent<CharacterController>();
@@ -884,7 +886,11 @@ namespace SlimeRancherMultiplayer
         internal static void ApplyGuestCapture(EntityMirrors mirrors, SceneContext scene, WorldFrame update)
         {
             mirrors.Collect(update.Actor, scene);
-            scene.TutorialDirector.OnVac((Identifiable.Id)update.Species);
+            if (scene != null && scene.TutorialDirector != null)
+                scene.TutorialDirector.OnVac((Identifiable.Id)update.Species);
+            var vac = scene != null && scene.Player != null ? scene.Player.GetComponentInChildren<WeaponVacuum>() : null;
+            if (vac != null && !Application.isBatchMode && vac.captureFX != null && vac.vacOrigin != null)
+                SRBehaviour.SpawnAndPlayFX(vac.captureFX, vac.vacOrigin, Vector3.zero, Quaternion.identity);
         }
 
         private void ReceiveEntities(EntityFrame snapshot)
@@ -972,6 +978,7 @@ namespace SlimeRancherMultiplayer
             ResetAdventurePeer(player);
             ResetPlayerSafetyPeer(player);
             ResetTempAmmoPeer(player);
+            ResetValley09bPeer(player);
             clearedDeaths.Remove(player);
             ignorePullUntil.Remove(player);
             pullAllowedAt.Remove(player);
@@ -1024,12 +1031,17 @@ namespace SlimeRancherMultiplayer
                 }
                 if (frame.Action == WorldSyncAction.RequestPlotTake)
                 {
-                    bag.Changed = Identifiable.Id.NONE;
-                    if (worldSync.HandleGuestPlotTake(scene, frame, bag))
+                    RemoteAvatar takePeer;
+                    if (avatars.TryGetValue(sender, out takePeer) && GuestSpawns.Present(takePeer, Time.realtimeSinceStartup))
                     {
-                        if (bag.Changed != Identifiable.Id.NONE)
-                            if (!transport.SendWorldTo(sender, bag.State(session, bag.Changed))) unsentBags.Add(sender);
-                        nextWorldState = 0f;
+                        long ejectedId;
+                        Vector3 ejectedPos;
+                        if (worldSync.HandleGuestPlotTake(scene, frame, takePeer, out ejectedId, out ejectedPos))
+                        {
+                            nextEntities = 0f;
+                            nextPlots = 0f;
+                            nextWorldState = 0f;
+                        }
                     }
                     return;
                 }
@@ -1118,8 +1130,19 @@ namespace SlimeRancherMultiplayer
                 if (now >= guest.nextSiloTake && Camera.main != null)
                 {
                     var cam = Camera.main.transform;
-                    foreach (var hit in Physics.RaycastAll(cam.position, cam.forward, 5.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide))
+                    var hits = Physics.RaycastAll(cam.position, cam.forward, 5.5f, -536887557, QueryTriggerInteraction.Collide);
+                    float nearestWall = float.PositiveInfinity;
+                    for (int hIdx = 0; hIdx < hits.Length; hIdx++)
                     {
+                        var h = hits[hIdx];
+                        if (h.collider == null || h.collider.isTrigger) continue;
+                        if (h.transform.GetComponentInParent<RemoteBody>() != null) continue;
+                        if (h.transform.GetComponentInParent<SiloCatcher>() != null) continue;
+                        if (h.distance < nearestWall) nearestWall = h.distance;
+                    }
+                    foreach (var hit in hits)
+                    {
+                        if (hit.distance > nearestWall + 0.35f) continue;
                         var catcher = hit.transform.GetComponentInParent<SiloCatcher>();
                         if (catcher != null && guest.TryTakeFromCatcher(scene, catcher, __instance, now))
                             break;
@@ -1134,10 +1157,11 @@ namespace SlimeRancherMultiplayer
             string plotKey;
             byte packedSlot;
             Identifiable.Id itemId;
-            if (!RanchWorldSync.TryDescribeCatcher(scene, catcher, out plotKey, out packedSlot, out itemId)
-                || !scene.PlayerState.Ammo.CouldAddToSlot(itemId))
+            if (!RanchWorldSync.TryDescribeCatcher(scene, catcher, out plotKey, out packedSlot, out itemId))
                 return false;
-            nextSiloTake = now + 0.11f;
+            // V04/V25/V18: Always allow pulling out of the collector into the physical world (even when bag is full).
+            // Capture FX plays only after the physical actor actually reaches the nozzle and enters the bag.
+            nextSiloTake = now + 0.14f;
             byte[] pkt = new WorldSyncFrame
             {
                 Session = session,
@@ -1146,8 +1170,6 @@ namespace SlimeRancherMultiplayer
                 State = packedSlot
             }.Encode();
             if (pkt != null) transport.SendWorldSync(pkt);
-            if (vac != null && vac.captureFX != null && vac.vacOrigin != null)
-                SRBehaviour.SpawnAndPlayFX(vac.captureFX, vac.vacOrigin, Vector3.zero, Quaternion.identity);
             return true;
         }
 

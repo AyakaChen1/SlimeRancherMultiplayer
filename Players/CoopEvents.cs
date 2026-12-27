@@ -10,6 +10,8 @@ namespace SlimeRancherMultiplayer
         private uint emitted, received;
         private bool seenCue;
         private ScorePlort market;
+        private static readonly System.Reflection.FieldInfo ScorePlortAccelField =
+            AccessTools.Field(typeof(ScorePlort), "accelerationInput");
         private static bool Hosting
         {
             get { return active != null && active.IsRunning && active.transport.IsListening && active.avatars.Count > 0 && active.bags.Count > 0; }
@@ -36,6 +38,8 @@ namespace SlimeRancherMultiplayer
             InstallAdventure(h);
             InstallPlayerSafety(h);
             InstallTempAmmo(h);
+            InstallWorld09(h);
+            InstallValley09b(h);
             h.Patch(AccessTools.Method(typeof(ScorePlort), "OnTriggerEnter"),
                 new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "BeforeSale")),
                 new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "AfterSale")));
@@ -71,6 +75,8 @@ namespace SlimeRancherMultiplayer
             ResetAdventure();
             ResetPlayerSafety();
             ResetTempAmmo();
+            ResetWorld09();
+            ResetValley09b();
         }
 
         private void Emit(CoopAction action, Vector3 point, int value, long actor, ulong target = 0)
@@ -103,6 +109,7 @@ namespace SlimeRancherMultiplayer
                 if (f.Action == CoopAction.ToyBuy) { ReceiveToyBuy(scene, sender, f); return; }
                 if (f.Action == CoopAction.SpecialQuestAction) { ReceiveSpecialQuestAction(scene, sender, f); return; }
                 if (f.Action == CoopAction.DecorizerAction) { ReceiveDecorizerAction(scene, sender, f); return; }
+                if (f.Action == CoopAction.ValleyAction) { ReceiveValleyAction(scene, sender, f); return; }
                 RemoteAvatar peer;
                 if (bags.ContainsKey(sender) && avatars.TryGetValue(sender, out peer) &&
                     GuestSpawns.Present(peer, Time.realtimeSinceStartup) && f.Region == lastRegion)
@@ -129,6 +136,7 @@ namespace SlimeRancherMultiplayer
             if (f.Action == CoopAction.EcologyEvent) { ReceiveEcologyEvent(scene, f); return; }
             if (f.Action == CoopAction.ZoneState) { ReceiveZoneState(scene, f); return; }
             if (f.Action == CoopAction.DecorizerState) { ReceiveDecorizerState(scene, f); return; }
+            if (f.Action == CoopAction.ValleyState) { ReceiveValleyState(scene, f); return; }
             if (f.Region != (int)scene.RegionRegistry.GetCurrentRegionSetId() || InDifferentWorld ||
                 (seenCue && !WorldFrame.IsNewer(f.Sequence, received))) return;
             received = f.Sequence;
@@ -180,6 +188,7 @@ namespace SlimeRancherMultiplayer
 
         private void PlaySale(SceneContext scene, Vector3 point, bool local, int amount)
         {
+            if (local || amount > 0) MarkGuestMarketTutorialCompleted(scene);
             if (local && scene.TutorialDirector != null) scene.TutorialDirector.OnPlortSold();
             if (amount > 0 && PopupElementsUI.Instance != null)
                 PopupElementsUI.Instance.CreateCoinsPopup(amount, PlayerState.CoinsType.NORM);
@@ -194,6 +203,13 @@ namespace SlimeRancherMultiplayer
                 }
             }
             if (market == null) return;
+            // V05: Trigger vanilla ScorePlort vac-shoot acceleration on the guest's local market station
+            // so consecutive plort sales ramp up firing speed just like single-player.
+            if (local && ScorePlortAccelField != null)
+            {
+                VacAccelerationHelper helper = ScorePlortAccelField.GetValue(market) as VacAccelerationHelper;
+                if (helper != null) helper.OnTriggered();
+            }
             if (market.ExplosionFX != null) SRBehaviour.SpawnAndPlayFX(market.ExplosionFX, point, Quaternion.identity);
             var audio = market.GetComponent<SECTR_AudioSource>();
             if (audio != null && !Application.isBatchMode) audio.Play();

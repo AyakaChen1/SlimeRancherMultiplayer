@@ -70,6 +70,31 @@ namespace SlimeRancherMultiplayer
             foreach (var item in counts) if (item.Value > 0 && !Identifiable.IsLiquid(item.Key)) occupied++;
             return occupied < 4;
         }
+        internal static bool IsValleyTempAmmo(Identifiable.Id id)
+        {
+            return id == Identifiable.Id.VALLEY_AMMO_1 || id == Identifiable.Id.VALLEY_AMMO_2 ||
+                   id == Identifiable.Id.VALLEY_AMMO_3 || id == Identifiable.Id.VALLEY_AMMO_4;
+        }
+
+        internal bool ClaimTempAmmo(Identifiable.Id id, int amount)
+        {
+            if (amount <= 0 || !IsValleyTempAmmo(id)) return false;
+            // Match vanilla ReplaceWithQuicksilverAmmo: replace conflicting valley ammo rather than accumulating endlessly.
+            foreach (Identifiable.Id key in new List<Identifiable.Id>(counts.Keys))
+            {
+                if (key != id && IsValleyTempAmmo(key) && counts[key] > 0)
+                    counts[key] = 0;
+            }
+            byte existing;
+            counts.TryGetValue(id, out existing);
+            int cap = Mathf.Min(Capacity, 20);
+            int next = Mathf.Min(cap, existing + amount);
+            if (next <= existing) return false;
+            counts[id] = (byte)next;
+            Changed = id;
+            return true;
+        }
+
         internal bool Claim(long actor, Identifiable.Id id)
         {
             if (actor < 2 || !CanTake(id)) return false;
@@ -167,7 +192,7 @@ namespace SlimeRancherMultiplayer
         internal static bool Apply(Ammo ammo, WorldFrame frame)
         {
             var id = (Identifiable.Id)frame.Species;
-            if (!EntityMirrors.Supports(id) && !Identifiable.IsLiquid(id)) return false;
+            if (!EntityMirrors.Supports(id) && !Identifiable.IsLiquid(id) && !IsValleyTempAmmo(id)) return false;
             int old = ammo.GetCount(id);
             if (old > frame.Count) ammo.Decrement(id, old-frame.Count);
             for (int i=old; i<frame.Count; i++)

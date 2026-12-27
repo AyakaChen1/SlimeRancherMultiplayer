@@ -184,9 +184,11 @@ namespace SlimeRancherMultiplayer
             host.safetyRadNextHit.TryGetValue(peer, out nextHit);
             if (acc >= SafetyRadThreshold && now >= nextHit)
             {
+                int radPulse = Mathf.Clamp(Mathf.RoundToInt(acc), 1, 200);
                 int dmg = Mathf.Clamp(Mathf.RoundToInt(acc * 0.2f), 5, 25);
                 host.safetyRadAccum[peer] = Mathf.Max(0f, acc - SafetyRadThreshold);
                 host.safetyRadNextHit[peer] = now + SafetyRadCooldown;
+                host.Emit(CoopAction.Effect, sourcePos, (int)Effect.Rad | (radPulse << 8), actorId, peer);
                 host.Emit(CoopAction.Bite, sourcePos, dmg, actorId, peer);
                 return true;
             }
