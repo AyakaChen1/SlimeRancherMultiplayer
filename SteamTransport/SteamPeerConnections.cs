@@ -36,6 +36,9 @@ namespace SlimeRancherMultiplayer
 
         internal string PlayerName(ulong id)
         {
+#if SRMP_PAIR_TEST
+            if (probeSend != null) return id == 1UL ? "Host" : "Guest";
+#endif
             if (IsLoopback) return id == LoopbackHost ? "Host / Хост" : "Guest / Гость";
             return SteamFriends.GetFriendPersonaName(new CSteamID(id));
         }
@@ -114,7 +117,16 @@ namespace SlimeRancherMultiplayer
         }
         internal bool IsListening { get { return listener != HSteamListenSocket.Invalid; } }
         internal bool HasPeers { get { return peers.Count != 0; } }
-        internal bool HasConnectedPeers { get { return connected.Count != 0; } }
+        internal bool HasConnectedPeers
+        {
+            get
+            {
+#if SRMP_PAIR_TEST
+                if (probeSend != null) return true;
+#endif
+                return connected.Count != 0;
+            }
+        }
         internal string LastState { get; private set; }
         internal IEnumerable<string> Chat { get { return chat; } }
         internal uint ChatRevision { get; private set; }
@@ -175,6 +187,14 @@ namespace SlimeRancherMultiplayer
 
         internal bool SendWorldTo(ulong steamId, WorldFrame frame)
         {
+#if SRMP_PAIR_TEST
+            if (probeSend != null)
+            {
+                if (steamId != (IsListening ? 2UL : 1UL)) return false;
+                probeSend(WorldFrame.Encode(frame));
+                return true;
+            }
+#endif
             foreach (var peer in peers)
             {
                 if (peer.Value.m_SteamID != steamId || !connected.Contains(peer.Key)) continue;

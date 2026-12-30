@@ -73,8 +73,11 @@ namespace SlimeRancherMultiplayer
             if (IsDedicatedTempMode(lastObservedAmmoMode) && mode == PlayerState.AmmoMode.DEFAULT && tempAmmoSnapshotArmed)
             {
                 // One-shot consume: never restore twice from a stale snapshot.
+                // Do NOT restore DEFAULT ammo during a real death respawn — vanilla clears
+                // all ammo modes (including DEFAULT) on VALLEY fallthrough death.
                 tempAmmoSnapshotArmed = false;
-                RestoreLocalDefaultAmmo(__instance);
+                if (!Dying(SceneContext.Instance != null ? SceneContext.Instance.Player : null))
+                    RestoreLocalDefaultAmmo(__instance);
                 localNormalSnapshot.Clear();
             }
             lastObservedAmmoMode = mode;
@@ -183,12 +186,33 @@ namespace SlimeRancherMultiplayer
         }
 
         // Clears only the active bag on death so minigame deaths do not wipe regular GuestBag.
+        // Uses deathRegion from the reliable Knockout frame as fallback in case the respawn HOME
+        // pose cleared peerTempRegion before Knockout arrived. In VALLEY, also clears the fallen
+        // guest's personal guestValleyPlorts ledger and sends an authoritative zero sync.
         private bool ClearTempAmmoOnDeath(ulong peer)
         {
-            if (!peerTempRegion.ContainsKey(peer)) return false;
+            return ClearTempAmmoOnDeath(peer, -1);
+        }
+
+        private bool ClearTempAmmoOnDeath(ulong peer, int deathRegion)
+        {
+            int activeTempRegion;
+            bool inTemp = peerTempRegion.TryGetValue(peer, out activeTempRegion);
+            bool tempByPacket = IsDedicatedTempRegion(deathRegion);
+            if (!inTemp && !tempByPacket) return false;
             GuestBag tempBag;
             if (tempGuestBags.TryGetValue(peer, out tempBag) && tempBag != null)
                 tempBag.ClearForDeath();
+            int effectiveRegion = tempByPacket ? deathRegion : activeTempRegion;
+            if (effectiveRegion == (int)MonomiPark.SlimeRancher.Regions.RegionRegistry.RegionSetId.VALLEY)
+            {
+                if (GetGuestValleyPlortCount(peer) > 0)
+                {
+                    guestValleyPlorts[peer] = 0;
+                    CommitGuestValleyPlortsCache();
+                }
+                SendGuestValleyPlortSync(peer, 0);
+            }
             return true;
         }
     }

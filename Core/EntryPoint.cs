@@ -14,8 +14,8 @@ namespace SlimeRancherMultiplayer
             {
                 RanchSession.Install(HarmonyInstance);
                 GameplayMenus.Install(HarmonyInstance);
-                SRML.SR.SaveSystem.SaveRegistry.RegisterWorldDataSaveDelegate(data=>{GuestBag.Save(data);RanchSession.SaveProgress(data);});
-                SRML.SR.SaveSystem.SaveRegistry.RegisterWorldDataLoadDelegate(data=>{GuestBag.Load(data);RanchSession.LoadProgress(data);});
+                SRML.SR.SaveSystem.SaveRegistry.RegisterWorldDataSaveDelegate(data=>{GuestBag.Save(data);RanchSession.SaveProgress(data);RanchSession.SaveGuestValleyPlorts(data);});
+                SRML.SR.SaveSystem.SaveRegistry.RegisterWorldDataLoadDelegate(data=>{GuestBag.Load(data);RanchSession.LoadProgress(data);RanchSession.LoadGuestValleyPlorts(data);});
             }
         }
 

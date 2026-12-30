@@ -1,8 +1,8 @@
-# Slime Rancher Multiplayer (`24g` / `srmp/35`)
+# Slime Rancher Multiplayer (`srmp/39`)
 
 [简体中文](README.md) | **English** | [Русский](README.ru.md)
 
-> **Current fork release:** [SlimeRancher-Duo-24g-i18n.zip (`v24g-i18n-srmp35`)](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases/tag/v24g-i18n-srmp35) — adds full in-game **English / Russian / Simplified Chinese** localization (auto-detect + toggle in `F8 → Settings`). Based on upstream [Crunchik/SlimeRancherMultiplayer `0.9.30`](https://github.com/Crunchik/SlimeRancherMultiplayer/tree/83f6bfad8462750efde758d161090c7b491dc005). Both players must use the same `srmp/35` build. See [DUO-STATUS.md](Documentation/DUO-STATUS.md).
+> Both players need the same build. This branch uses `srmp/39` and cannot connect to earlier protocols. Choose English, Russian or Simplified Chinese in **F8 → Settings**. Based on [Crunchik/SlimeRancherMultiplayer `0.9.30`](https://github.com/Crunchik/SlimeRancherMultiplayer/tree/83f6bfad8462750efde758d161090c7b491dc005). [Published builds](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases) · [Co-op test results](Documentation/FINAL-ACCEPTANCE-30.md)
 
 ---
 
@@ -72,7 +72,7 @@ The host keeps cells awake near guests within the same region set. Move into the
 
 After 1.25 seconds without a complete snapshot, the guest requests a reliable update. Newer movement samples still take priority. The host repeats the currency balance every five seconds.
 
-Both players must use the same EXE. Protocol `srmp/14` requires the same version on both computers. F8 returns to Ranch after joining a lobby. Wait for **Join ranch**. If the panel keeps showing **Waiting for Steam**, check that the signed-in Steam account owns the game. Run the launcher and Steam under the same Windows account with matching permissions, then restart the game from the launcher.
+Both players must use the same EXE. F8 returns to Ranch after joining a lobby. Wait for **Join ranch**. If the panel keeps showing **Waiting for Steam**, check that the signed-in Steam account owns the game. Run the launcher and Steam under the same Windows account with matching permissions, then restart the game from the launcher.
 
 ## Install
 

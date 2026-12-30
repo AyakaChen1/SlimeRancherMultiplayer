@@ -7,10 +7,19 @@ namespace SlimeRancherMultiplayer
 {
     internal sealed partial class RanchSession
     {
-        internal enum Effect { Eat = 1, Favorite, Transform, Produce, Gold, Stomp, Delivery, Boom, Rad, TarrWater, TarrDissipate, ExtractorEject, RefineryStore }
+        internal enum Effect { Eat = 1, Favorite, Transform, Produce, Gold, Stomp, Delivery, Boom, Rad, TarrWater, TarrDissipate, ExtractorEject, RefineryStore, DeliveryReward }
+        private uint lastDeliveryRewardSeq;
+        private bool deliveryRewardSeqSeen;
+        private float guestRadActiveUntil;
         private static readonly int ExtractorEjectAnimId = Animator.StringToHash("eject");
         private static readonly System.Reflection.FieldInfo RadAbsorbingField =
             AccessTools.Field(typeof(PlayerRadAbsorber), "absorbingThisFrame");
+        private static readonly System.Reflection.FieldInfo AdjustMusicDirField =
+            AccessTools.Field(typeof(AdjustMusicOnSlimesNearby), "musicDir");
+        private static readonly System.Reflection.FieldInfo AdjustTarrModeField =
+            AccessTools.Field(typeof(AdjustMusicOnSlimesNearby), "tarrMode");
+        private static readonly System.Reflection.FieldInfo AdjustRethinkTimeField =
+            AccessTools.Field(typeof(AdjustMusicOnSlimesNearby), "rethinkTime");
 
         private static void InstallEffects(Harmony h)
         {
@@ -20,9 +29,20 @@ namespace SlimeRancherMultiplayer
             h.Patch(AccessTools.Method(typeof(GoldSlimeProducePlorts), "ProducePlort"), transpiler: relay);
             h.Patch(AccessTools.Method(typeof(FeralSlimeButtstomp), "StompingAction"), transpiler: relay);
             h.Patch(AccessTools.Method(typeof(ExchangeAcceptor), "OnTriggerEnter"), transpiler: relay);
-            // F03: Boom Slime explosion FX.
-            var boomUpdate = AccessTools.Method(typeof(BoomSlimeExplode), "Update");
-            if (boomUpdate != null) h.Patch(boomUpdate, transpiler: relay);
+            // F03/F38: BoomSlimeExplode.Update does not exist; the real FX fires right before Explode() in DelayedExplosion.
+            var boomExplode = AccessTools.Method(typeof(BoomSlimeExplode), "Explode");
+            if (boomExplode != null)
+                h.Patch(boomExplode, postfix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "AfterHostBoomExplode")));
+            // F39: Keep PlayerRadAbsorber.absorbingThisFrame alive between host rad pulses so green overlay & audio stay active.
+            var radFixed = AccessTools.Method(typeof(PlayerRadAbsorber), "FixedUpdate");
+            if (radFixed != null)
+                h.Patch(radFixed, prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "KeepGuestRadAbsorbing")));
+            // F36/40b: In multiplayer, evaluate Tarr combat music strictly from local player position
+            // to valid active Tarrs within vanilla radius (30m + 2m) on both host and guest.
+            // Leaves solo single-player completely untouched.
+            var rethinkTarr = AccessTools.Method(typeof(AdjustMusicOnSlimesNearby), "RethinkMusic");
+            if (rethinkTarr != null)
+                h.Patch(rethinkTarr, prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "CoopRethinkTarrMusic")));
             // F32: Tarr water hit / sterilize feedback (non-lethal) and lethal dissipate FX (DestroyAfterTime).
             var tarrWater = AccessTools.Method(typeof(TarrSterilizeOnWater), "AddLiquid",
                 new[] { typeof(Identifiable.Id), typeof(float) });
@@ -37,6 +57,88 @@ namespace SlimeRancherMultiplayer
             // F19: Refinery input FX/audio.
             var catcherEnter = AccessTools.Method(typeof(SiloCatcher), "OnTriggerEnter", new[] { typeof(Collider) });
             if (catcherEnter != null) h.Patch(catcherEnter, transpiler: relay);
+            // F12: Exchange completion Newbucks reward popup (emitted ONCE when currency actually increases).
+            var exchangeAccept = AccessTools.Method(typeof(ExchangeDirector), "TryAccept",
+                new[] { typeof(ExchangeDirector.OfferType), typeof(Identifiable.Id), typeof(ExchangeDirector.Awarder[]) });
+            if (exchangeAccept != null)
+                h.Patch(exchangeAccept,
+                    prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "BeforeHostExchangeReward")),
+                    postfix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "AfterHostExchangeReward")));
+        }
+
+        private static void BeforeHostExchangeReward(out int __state)
+        {
+            __state = -1;
+            if (!Hosting || SceneContext.Instance == null || SceneContext.Instance.PlayerState == null) return;
+            __state = SceneContext.Instance.PlayerState.GetCurrency();
+        }
+
+        private static void AfterHostExchangeReward(int __state, bool __result)
+        {
+            if (!__result || __state < 0 || !Hosting || SceneContext.Instance == null || SceneContext.Instance.PlayerState == null) return;
+            int delta = SceneContext.Instance.PlayerState.GetCurrency() - __state;
+            if (delta <= 0) return;
+            int clamped = Mathf.Clamp(delta, 1, short.MaxValue);
+            // F12/56b: Shared exchange coin reward popup is global (not spatial 75m FX) so peers
+            // turning in at Mochi's Manor receive the popup even when the host is far away on the track.
+            foreach (ulong peerId in active.avatars.Keys)
+                active.Emit(CoopAction.Effect, SceneContext.Instance.Player.transform.position,
+                    (int)Effect.DeliveryReward | (clamped << 8), 0, peerId);
+        }
+
+        private static void AfterHostBoomExplode(BoomSlimeExplode __instance)
+        {
+            if (!Hosting || __instance == null) return;
+            var id = __instance.GetComponent<Identifiable>();
+            if (id == null) return;
+            active.Emit(CoopAction.Effect, __instance.transform.position,
+                (int)Effect.Boom | ((int)id.id << 8), id.GetActorId());
+        }
+
+        private static void KeepGuestRadAbsorbing(PlayerRadAbsorber __instance)
+        {
+            if (!GuestVacuumActive || guestSession == null || __instance == null || RadAbsorbingField == null) return;
+            if (Time.realtimeSinceStartup < guestSession.guestRadActiveUntil)
+                RadAbsorbingField.SetValue(__instance, true);
+        }
+
+        private static bool HasNearbyHostTarr(Vector3 position, float maxDist)
+        {
+            float maxSq = maxDist * maxDist;
+            foreach (var tbs in UnityEngine.Object.FindObjectsOfType<TarrBoundingSphere>())
+            {
+                if (tbs == null || !tbs.isActiveAndEnabled) continue;
+                if ((tbs.transform.position - position).sqrMagnitude <= maxSq) return true;
+            }
+            return false;
+        }
+
+        private static bool CoopRethinkTarrMusic(AdjustMusicOnSlimesNearby __instance)
+        {
+            if (__instance == null) return true;
+            bool isGuest = GuestVacuumActive && guestSession != null;
+            bool isHost = Hosting && active != null;
+            if (!isGuest && !isHost) return true;
+            if (AdjustMusicDirField == null || AdjustTarrModeField == null || AdjustRethinkTimeField == null) return false;
+            var musicDir = AdjustMusicDirField.GetValue(__instance) as MusicDirector;
+            if (musicDir == null) return false;
+            // Match vanilla TARR_DISTANCE_FOR_MUSIC (30f) + TarrBoundingSphere radius (2f).
+            Vector3 pos = __instance.transform.position;
+            bool nearby = isGuest
+                ? guestSession.entities.HasNearbyTarr(pos, 32f)
+                : HasNearbyHostTarr(pos, 32f);
+            bool prev = (bool)AdjustTarrModeField.GetValue(__instance);
+            if (nearby != prev)
+            {
+                AdjustTarrModeField.SetValue(__instance, nearby);
+                musicDir.SetTarrMode(nearby);
+                AdjustRethinkTimeField.SetValue(__instance, Time.time + (nearby ? 5f : 10f));
+            }
+            else
+            {
+                AdjustRethinkTimeField.SetValue(__instance, Time.time + 0.5f);
+            }
+            return false;
         }
 
         private static void AfterHostExtractorSpawn(Extractor __instance)
@@ -117,8 +219,13 @@ namespace SlimeRancherMultiplayer
             if (prefab != null)
             {
                 var app = prefab.GetComponentInChildren<SlimeAppearanceApplicator>(true);
-                if (app != null && app.Appearance != null && app.Appearance.ExplosionAppearance != null)
+                if (app != null && app.Appearance != null && app.Appearance.ExplosionAppearance != null &&
+                    app.Appearance.ExplosionAppearance.explodeFx != null)
                     return app.Appearance.ExplosionAppearance.explodeFx;
+                var bse = prefab.GetComponent<BoomSlimeExplode>();
+                var fxField = AccessTools.Field(typeof(BoomSlimeExplode), "explodeFX");
+                var bseFx = bse != null && fxField != null ? fxField.GetValue(bse) as GameObject : null;
+                if (bseFx != null) return bseFx;
             }
             return null;
         }
@@ -128,11 +235,13 @@ namespace SlimeRancherMultiplayer
             var kind = (Effect)(f.Value & 255);
             if (kind == Effect.Rad)
             {
-                // F17: Apply real vanilla radiation level so HUD bar rises/decays and Overlay/audio activate.
+                // F17/F39: Apply real vanilla radiation level so HUD bar rises/decays and Overlay/audio activate.
+                // Discard AddRads return value because the host remains authoritative for rad damage (CoopAction.Bite).
                 var scene = SceneContext.Instance;
                 int rads = Mathf.Clamp(f.Value >> 8, 1, 200);
                 if (scene != null && scene.PlayerState != null)
                     scene.PlayerState.AddRads(rads);
+                guestRadActiveUntil = Time.realtimeSinceStartup + 0.35f;
                 var absorber = scene != null && scene.Player != null ? scene.Player.GetComponent<PlayerRadAbsorber>() : null;
                 if (absorber != null && RadAbsorbingField != null)
                     RadAbsorbingField.SetValue(absorber, true);
@@ -140,7 +249,8 @@ namespace SlimeRancherMultiplayer
             }
             if (kind == Effect.TarrWater)
             {
-                // F32: Play vanilla water splash FX on guest at the tarr's position instead of silently hiding it.
+                // F32/F37: Play vanilla water splash FX AND mirror vanilla TarrSterilizeOnWater visual reaction
+                // (sterile ramp texture + _HitFlash decay at 2.0/s) on the guest's Tarr mirror. Visual-only.
                 var liquidId = (Identifiable.Id)(f.Value >> 8);
                 var lookup = GameContext.Instance == null ? null : GameContext.Instance.LookupDirector;
                 var liquidPrefab = lookup == null ? null : lookup.GetPrefab(liquidId);
@@ -148,6 +258,11 @@ namespace SlimeRancherMultiplayer
                 var fxField = AccessTools.Field(typeof(DestroyOnTouching), "destroyFX");
                 var splash = dot != null && fxField != null ? fxField.GetValue(dot) as GameObject : null;
                 if (splash != null) SRBehaviour.SpawnAndPlayFX(splash, point, Quaternion.identity);
+                var tarrPrefab = lookup == null ? null : lookup.GetPrefab(Identifiable.Id.TARR_SLIME);
+                var tarrWater = tarrPrefab == null ? null : tarrPrefab.GetComponent<TarrSterilizeOnWater>();
+                var rampField = AccessTools.Field(typeof(TarrSterilizeOnWater), "sterileRampTex");
+                var rampTex = tarrWater != null && rampField != null ? rampField.GetValue(tarrWater) as Texture : null;
+                entities.TarrWaterHit(f.Actor, rampTex);
                 return;
             }
             if (kind == Effect.TarrDissipate)
@@ -194,6 +309,17 @@ namespace SlimeRancherMultiplayer
                     var au = best.GetComponent<SECTR_AudioSource>();
                     if (au != null && !Application.isBatchMode) au.Play();
                 }
+                return;
+            }
+            if (kind == Effect.DeliveryReward)
+            {
+                if (deliveryRewardSeqSeen && !WorldFrame.IsNewer(f.Sequence, lastDeliveryRewardSeq)) return;
+                deliveryRewardSeqSeen = true;
+                lastDeliveryRewardSeq = f.Sequence;
+                int amount = f.Value >> 8;
+                if (amount > 0 && PopupElementsUI.Instance != null)
+                    PopupElementsUI.Instance.CreateCoinsPopup(amount, PlayerState.CoinsType.NORM);
+                Debug.Log("[SRMP F12] DeliveryReward amount=" + amount + " seq=" + f.Sequence);
                 return;
             }
             if (kind == Effect.Delivery)

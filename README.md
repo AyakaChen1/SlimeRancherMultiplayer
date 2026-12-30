@@ -1,10 +1,10 @@
-# Slime Rancher Multiplayer · 双人联机（`24h` / `srmp/35`）
+# Slime Rancher Multiplayer · 双人联机（`srmp/39`）
 
 **简体中文** | [English](README.en.md) | [Русский](README.ru.md)
 
-适用于 Windows 版 Steam《Slime Rancher》一代的双人联机模组分支，基于上游 [Crunchik/SlimeRancherMultiplayer](https://github.com/Crunchik/SlimeRancherMultiplayer/tree/83f6bfad8462750efde758d161090c7b491dc005)（`0.9.30`）持续迭代。两人请使用**同一构建**（当前协议：`srmp/35`）；本分支与上游 `0.9.30` 协议不兼容，无法混连。
+适用于 Windows 版 Steam《Slime Rancher》一代的双人联机模组分支，基于上游 [Crunchik/SlimeRancherMultiplayer](https://github.com/Crunchik/SlimeRancherMultiplayer/tree/83f6bfad8462750efde758d161090c7b491dc005)（`0.9.30`）持续迭代。两人请使用**同一构建**。当前分支使用 `srmp/39`，与 `srmp/38` 及更早协议无法混连。
 
-**[下载最新 Release：`SlimeRancher-Duo-24h-Fixes.zip`](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases/tag/v24h-fixes-srmp35)** · [全部版本](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases)
+[已发布版本](https://github.com/AyakaChen1/SlimeRancherMultiplayer/releases) · [本分支构建步骤](#从源码构建) · [联机验收记录](Documentation/FINAL-ACCEPTANCE-30.md)
 
 ![Slime Rancher Multiplayer 启动器预览](Documentation/images/launcher-0.9.9-rounded.png)
 
@@ -23,7 +23,8 @@
 
 - **世界与进度（09–18）**：开场过场重连跳过、市场教程状态同步、即时价格同步、遗迹机关与结晶槽同步、爆炸/辐射/焦油消散/精炼/泵出货等特效反馈、玻璃沙漠火雨氛围同步。
 - **真空枪与收集器（10–21b）**：拉取数量与遮挡掩码对齐原版、物理出仓、收集器 fail-closed 严格鉴权与宿主机限速。
-- **迅捷峡谷双人竞速（09b / 24–24f）**：真实地图按钮距离校验（102.5m 偏差修复）、`VacDisplayTimer` 安全激活与退出回滚、原版三槽临时弹药规则（槽 1 上限 `100`、槽 2 上限 `3` 且仅槽 2 互相替换）、`QuicksilverPlortCollector` 双向幂等同步与防重放/防重复交付（`MOCHI_RECUR` 门槛 `10`）。
+- **迅捷峡谷双人竞速**支持同场补给、射击和检查点加时。水银结晶归先收取的玩家。到期自动收取时，优先分给离结晶最近且有空位的玩家。莫西任务的交付进度和奖励由两人共享。
+- **过夜和复活**时，任意一人睡觉都会让两人一起过夜。落海或被击倒时，只清空倒下者的背包，另一人可以继续活动。
 
 完整状态与验证记录见：[DUO-STATUS.md](Documentation/DUO-STATUS.md) · [COOP-GRAPH.md](Documentation/COOP-GRAPH.md)。
 

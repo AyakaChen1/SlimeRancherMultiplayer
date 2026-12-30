@@ -230,16 +230,12 @@ namespace SlimeRancherMultiplayer
 
             if (payload.Kind == EcologyEventKind.LargoTransform || payload.Kind == EcologyEventKind.TarrTransform)
             {
-                // TransformFX is owned by RanchEffects.cs (Effect.Transform). Here we only trigger face cue on the mirror actor.
-                if (actorObj != null)
+                // TransformFX is owned by RanchEffects.cs (Effect.Transform), and chomp/gulp audio is owned by CoopAction.Mouth.
+                // Here we only trigger the expression-only cue on the existing mirror (no duplicate FX or audio).
+                if (entities != null && entities.FaceCue(payload.ActorId, SlimeFace.SlimeExpression.ChompOpen))
                 {
-                    SlimeFaceAnimator face = actorObj.GetComponent<SlimeFaceAnimator>();
-                    if (face != null)
-                    {
-                        face.SetTrigger("triggerChompOpen");
-                        lastGuestEcologyApplied = true;
-                        guestEcologyVisualsApplied++;
-                    }
+                    lastGuestEcologyApplied = true;
+                    guestEcologyVisualsApplied++;
                 }
                 return;
             }
@@ -301,14 +297,15 @@ namespace SlimeRancherMultiplayer
                 __instance.transform.position);
         }
 
-        private static void AfterHostSlimeTransform(SlimeEat __instance, SlimeDefinition __1)
+        private static void AfterHostSlimeTransform(SlimeEat __instance, SlimeDiet.EatMapEntry __1)
         {
-            if (!Hosting || active == null || __instance == null) return;
+            if (!Hosting || active == null || __instance == null || __1 == null) return;
             Identifiable ident = __instance.GetComponent<Identifiable>();
             SlimeDefinition currentDef = SlimeEatSlimeDefField == null ? null : SlimeEatSlimeDefField.GetValue(__instance) as SlimeDefinition;
             int fromId = currentDef != null ? (int)currentDef.IdentifiableId : (ident == null ? 0 : (int)ident.id);
-            int toId = __1 != null ? (int)__1.IdentifiableId : 0;
-            bool isTarr = __1 != null && __1.IdentifiableId == Identifiable.Id.TARR_SLIME;
+            Identifiable.Id targetId = __1.becomesId;
+            int toId = (int)targetId;
+            bool isTarr = targetId == Identifiable.Id.TARR_SLIME;
             active.EmitEcologyEvent(
                 isTarr ? EcologyEventKind.TarrTransform : EcologyEventKind.LargoTransform,
                 ident == null ? 0 : ident.GetActorId(),

@@ -100,6 +100,7 @@ namespace SlimeRancherMultiplayer
                             writer.Write(frame.Previous[i]);
                         }
                 }
+                if (frame.Kind == WorldMessage.Baseline) writer.Write(frame.Sequence);
                 if (frame.Kind == WorldMessage.TutorialShot || frame.Kind == WorldMessage.TakeLiquid) writer.Write(frame.Species);
                 if (frame.Kind == WorldMessage.Inventory || frame.Kind == WorldMessage.Release)
                 {
@@ -132,6 +133,7 @@ namespace SlimeRancherMultiplayer
                 : kind == WorldMessage.WaterSpray ? 35
                 : kind == WorldMessage.Pose ? 57
                 : kind == WorldMessage.Currency ? 13
+                : kind == WorldMessage.Baseline ? 13
                 : (kind == WorldMessage.TutorialShot || kind == WorldMessage.TakeLiquid) ? 11
                 : (kind == WorldMessage.Clock || kind == WorldMessage.Pull || kind == WorldMessage.DropHeld) ? 17 : 9;
             if (kind == WorldMessage.Currency && bytes.Length > expected && bytes.Length <= 653 &&
@@ -143,6 +145,11 @@ namespace SlimeRancherMultiplayer
                 frame.Kind = (WorldMessage)reader.ReadByte();
                 frame.Session = reader.ReadUInt64();
                 if (frame.Session == 0) return false;
+                if (kind == WorldMessage.Baseline)
+                {
+                    frame.Sequence = reader.ReadUInt32();
+                    return frame.Sequence > 0;
+                }
                 if (kind == WorldMessage.TutorialShot || kind == WorldMessage.TakeLiquid)
                 {
                     frame.Species = reader.ReadInt16();

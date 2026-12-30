@@ -9,8 +9,10 @@ namespace SlimeRancherMultiplayer
     internal sealed partial class RanchSession
     {
         private uint dawnId, seenDawn, deathId, clearingBag;
+        private uint activeConnEpoch, nextConnEpoch;
         private float nextClear;
         private readonly Dictionary<ulong,uint> clearedDeaths = new Dictionary<ulong,uint>();
+        private readonly Dictionary<ulong,uint> peerConnEpochs = new Dictionary<ulong,uint>();
         private readonly Dictionary<ulong,float> ignorePullUntil = new Dictionary<ulong,float>();
         private static double replayDawn;
         private static readonly System.Reflection.FieldInfo DeathInProgress =
@@ -29,10 +31,21 @@ namespace SlimeRancherMultiplayer
         private void ResetTimeRules()
         {
             dawnId = seenDawn = deathId = clearingBag = 0;
+            activeConnEpoch = nextConnEpoch = 0;
             clearedDeaths.Clear();
+            peerConnEpochs.Clear();
             ignorePullUntil.Clear();
             nextClear = 0;
             replayDawn = 0;
+        }
+
+        private uint GetOrAssignConnEpoch(ulong peer)
+        {
+            uint epoch;
+            if (peerConnEpochs.TryGetValue(peer, out epoch) && epoch != 0) return epoch;
+            if (++nextConnEpoch == 0) nextConnEpoch = 1;
+            peerConnEpochs[peer] = nextConnEpoch;
+            return nextConnEpoch;
         }
 
         private static bool SleepTogether(bool ___sleeping)
@@ -138,14 +151,17 @@ namespace SlimeRancherMultiplayer
 
         private void RetryKnockout(float now)
         {
-            if (clearingBag == 0 || now < nextClear || session == 0) return;
+            if (clearingBag == 0 || activeConnEpoch == 0 || now < nextClear || session == 0) return;
             nextClear = now + .75f;
             transport.SendWorldSync(new CoopFrame { Action = CoopAction.Knockout, Session = session,
-                Region = lastRegion, Sequence = clearingBag }.Encode());
+                Region = lastRegion, Sequence = clearingBag, Actor = activeConnEpoch }.Encode());
         }
 
         private void ClearGuestBag(ulong sender,CoopFrame f)
         {
+            uint expectedEpoch;
+            if (f.Actor <= 0 || f.Actor > uint.MaxValue ||
+                !peerConnEpochs.TryGetValue(sender, out expectedEpoch) || (uint)f.Actor != expectedEpoch) return;
             GuestBag bag;
             if (!bags.TryGetValue(sender,out bag)) return;
             uint prior;
@@ -158,20 +174,21 @@ namespace SlimeRancherMultiplayer
                 RemoteAvatar owner;
                 if (avatars.TryGetValue(sender,out owner))
                     foreach (var grip in UnityEngine.Object.FindObjectsOfType<GuestLargoGrip>()) grip.Drop(owner);
-                if (!ClearTempAmmoOnDeath(sender))
-                {
-                    bag.ClearForDeath();
-                    SendInventory(sender);
-                }
+                // Match vanilla same-condition death rule: falling in VALLEY clears temp ammo,
+                // personal guestValleyPlorts, AND the fallen player's DEFAULT ranch bag (never survivor's).
+                ClearTempAmmoOnDeath(sender, f.Region);
+                bag.ClearForDeath();
+                SendInventory(sender);
                 if (Director != null && !Director.IsLoadingGame() && !SceneContext.Instance.TimeDirector.IsFastForwarding())
                     Director.SaveAllNow();
             }
             transport.SendWorldSyncTo(sender,new CoopFrame { Action = CoopAction.Cleared, Session = session,
-                Region = lastRegion, Sequence = f.Sequence }.Encode());
+                Region = lastRegion, Sequence = f.Sequence, Actor = expectedEpoch }.Encode());
         }
 
         private void ConfirmClear(CoopFrame f)
         {
+            if (activeConnEpoch == 0 || f.Actor <= 0 || f.Actor > uint.MaxValue || (uint)f.Actor != activeConnEpoch) return;
             if (clearingBag == f.Sequence) clearingBag = 0;
         }
     }

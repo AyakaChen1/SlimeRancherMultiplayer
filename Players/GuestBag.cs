@@ -167,6 +167,13 @@ namespace SlimeRancherMultiplayer
             foreach (var item in counts) if (item.Value == 0) yield return State(session,item.Key);
             foreach (var item in counts) if (item.Value > 0) yield return State(session,item.Key);
         }
+        internal bool TryAcceptReleaseSequence(uint sequence)
+        {
+            if (!WorldFrame.IsNewer(sequence, lastRelease)) return false;
+            lastRelease = sequence;
+            return true;
+        }
+
         internal bool Release(SceneContext scene, Vector3 feet, WorldFrame request, ulong shooter = 0)
         {
             var id = (Identifiable.Id)request.Species;

@@ -55,7 +55,7 @@ namespace SlimeRancherMultiplayer
                         entries[i] = new EntityState { Id = 42 + i, Species = 16 };
                     if (!SteamMessages.Send(sender, EntityFrame.Encode(31, 1, 0, 2, entries, 0, EntityFrame.BatchSize, 100, true))
                         || !SteamMessages.Send(sender, EntityFrame.Encode(31, 1, 1, 2, entries, EntityFrame.BatchSize, 1, 100, true))
-                        || !SteamMessages.Send(sender, WorldFrame.Encode(new WorldFrame { Kind = WorldMessage.Baseline, Session = 31 }))
+                        || !SteamMessages.Send(sender, WorldFrame.Encode(new WorldFrame { Kind = WorldMessage.Baseline, Session = 31, Sequence = 1 }))
                         || !SteamMessages.Send(sender, WorldFrame.Encode(new WorldFrame
                             { Kind = WorldMessage.Inventory, Session=31, Species=3, Count=1, Sequence=1 }))) return true;
                 }

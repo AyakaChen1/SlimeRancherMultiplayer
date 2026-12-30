@@ -30,6 +30,10 @@ namespace SlimeRancherMultiplayer
         private readonly Dictionary<string, ulong> sentPlotSlots = new Dictionary<string, ulong>();
         private readonly Dictionary<string, byte> sentFeederSpeed = new Dictionary<string, byte>();
         private readonly Dictionary<string, long> sentGadgets = new Dictionary<string, long>();
+        private readonly HashSet<string> sentPhaseSites = new HashSet<string>();
+        private bool sentPhaseSitesInit;
+        private static readonly System.Reflection.FieldInfo PhaseOccupiedField =
+            AccessTools.Field(typeof(PhaseSiteDirector), "occupiedPhaseSites");
 
         private readonly Dictionary<string, byte> pendingPods = new Dictionary<string, byte>();
         private readonly Dictionary<string, byte> pendingSwitches = new Dictionary<string, byte>();
@@ -52,6 +56,8 @@ namespace SlimeRancherMultiplayer
             sentPlotSlots.Clear();
             sentFeederSpeed.Clear();
             sentGadgets.Clear();
+            sentPhaseSites.Clear();
+            sentPhaseSitesInit = false;
             pendingPods.Clear();
             pendingSwitches.Clear();
             pendingSlots.Clear();
@@ -213,12 +219,112 @@ namespace SlimeRancherMultiplayer
                 byte[] pkt = new WorldSyncFrame { Session = session, Action = WorldSyncAction.GadgetSite, Location = entry.Key, Value = gid, Extra = angle }.Encode();
                 if (pkt != null) transport.SendWorldSync(pkt);
             }
+            SendPhaseSites(session, refresh, false, transport.SendWorldSync);
+        }
+
+        internal void SendPhaseSites(ulong session, bool refresh, bool unicast, Action<byte[]> send)
+        {
+            PhaseSiteDirector dir = UnityEngine.Object.FindObjectOfType<PhaseSiteDirector>();
+            if (dir == null || PhaseOccupiedField == null) return;
+            var occList = PhaseOccupiedField.GetValue(dir) as System.Collections.IList;
+            if (occList == null) return;
+            var current = new HashSet<string>();
+            for (int i = 0; i < occList.Count; i++)
+            {
+                PhaseSite ps = occList[i] as PhaseSite;
+                if (ps != null && !string.IsNullOrEmpty(ps.id)) current.Add(ps.id);
+            }
+            if (unicast || !sentPhaseSitesInit)
+            {
+                byte[] clearPkt = new WorldSyncFrame { Session = session, Action = WorldSyncAction.PhaseSite, Location = "*", State = 2 }.Encode();
+                if (clearPkt != null) send(clearPkt);
+                foreach (string id in current)
+                {
+                    byte[] pkt = new WorldSyncFrame { Session = session, Action = WorldSyncAction.PhaseSite, Location = id, State = 1 }.Encode();
+                    if (pkt != null) send(pkt);
+                }
+                if (!unicast)
+                {
+                    sentPhaseSites.Clear();
+                    foreach (string id in current) sentPhaseSites.Add(id);
+                    sentPhaseSitesInit = true;
+                }
+                return;
+            }
+            // Incremental & periodic refresh: NEVER emit State=2 (ClearSites) so existing trees/fruits
+            // never flicker or reset every 15s. Clear removed sites (State=0) and idempotently affirm occupied (State=1).
+            var cleared = new List<string>();
+            foreach (string id in sentPhaseSites)
+                if (!current.Contains(id)) cleared.Add(id);
+            foreach (string id in cleared)
+            {
+                sentPhaseSites.Remove(id);
+                byte[] pkt = new WorldSyncFrame { Session = session, Action = WorldSyncAction.PhaseSite, Location = id, State = 0 }.Encode();
+                if (pkt != null) send(pkt);
+            }
+            foreach (string id in current)
+            {
+                bool added = sentPhaseSites.Add(id);
+                if (added || refresh)
+                {
+                    byte[] pkt = new WorldSyncFrame { Session = session, Action = WorldSyncAction.PhaseSite, Location = id, State = 1 }.Encode();
+                    if (pkt != null) send(pkt);
+                }
+            }
+        }
+
+        internal static bool ApplyPhaseSite(string location, byte state)
+        {
+            PhaseSiteDirector dir = UnityEngine.Object.FindObjectOfType<PhaseSiteDirector>();
+            if (dir == null) return false;
+            if (state == 2)
+            {
+                dir.ClearSites();
+                return true;
+            }
+            if (state == 1)
+            {
+                if (string.IsNullOrEmpty(location)) return false;
+                if (PhaseOccupiedField != null)
+                {
+                    var occList = PhaseOccupiedField.GetValue(dir) as System.Collections.IList;
+                    if (occList != null)
+                    {
+                        for (int i = 0; i < occList.Count; i++)
+                        {
+                            PhaseSite ps = occList[i] as PhaseSite;
+                            if (ps != null && ps.id == location) return true; // idempotent: already occupied
+                        }
+                    }
+                }
+                dir.PlacePhaseObject(location);
+                return true;
+            }
+            if (state == 0 && PhaseOccupiedField != null)
+            {
+                var occList = PhaseOccupiedField.GetValue(dir) as System.Collections.IList;
+                if (occList != null)
+                {
+                    for (int i = 0; i < occList.Count; i++)
+                    {
+                        PhaseSite ps = occList[i] as PhaseSite;
+                        if (ps != null && ps.id == location)
+                        {
+                            dir.ClearSite(ps);
+                            return true;
+                        }
+                    }
+                }
+                return true;
+            }
+            return false;
         }
 
         internal void SendAllTo(SceneContext scene, SteamPeerConnections transport, ulong steamId, ulong session)
         {
             if (scene == null || scene.GameModel == null) return;
             SendStoryMail(scene, session, true, true, packet => transport.SendWorldSyncTo(steamId, packet));
+            SendPhaseSites(session, true, true, packet => transport.SendWorldSyncTo(steamId, packet));
             foreach (var entry in scene.GameModel.AllPods())
             {
                 if (entry.Value == null || entry.Value.state != TreasurePod.State.OPEN) continue;
@@ -363,6 +469,9 @@ namespace SlimeRancherMultiplayer
                 case WorldSyncAction.GadgetSite:
                     if (!ApplyGadgetSite(scene, frame)) pendingGadgets[frame.Location] = frame;
                     else pendingGadgets.Remove(frame.Location);
+                    break;
+                case WorldSyncAction.PhaseSite:
+                    ApplyPhaseSite(frame.Location, frame.State);
                     break;
             }
         }
@@ -653,6 +762,7 @@ namespace SlimeRancherMultiplayer
                     if (hit.collider == null || hit.collider.isTrigger) continue;
                     if (hit.transform.GetComponentInParent<RemoteBody>() != null) continue;
                     if (hit.transform.GetComponentInParent<SiloCatcher>() != null) continue;
+                    if (hit.transform.GetComponentInParent<Identifiable>() != null) continue;
                     if (hit.distance < dist - 0.35f) return false;
                 }
             }

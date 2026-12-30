@@ -24,7 +24,8 @@ namespace SlimeRancherMultiplayer
         RequestMapUnlock = 18,
         RequestFeederSpeed = 19,
         StoryMail = 20,
-        RequestGadgetTurn = 21
+        RequestGadgetTurn = 21,
+        PhaseSite = 22
     }
 
     internal struct WorldSyncFrame
@@ -52,7 +53,8 @@ namespace SlimeRancherMultiplayer
         {
             return (action >= WorldSyncAction.PodState && action <= WorldSyncAction.GadgetSite)
                 || action == WorldSyncAction.PlotFeederSpeed
-                || action == WorldSyncAction.StoryMail;
+                || action == WorldSyncAction.StoryMail
+                || action == WorldSyncAction.PhaseSite;
         }
 
         internal static bool IsStoryMail(string key)

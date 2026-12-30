@@ -45,6 +45,58 @@ namespace SlimeRancherMultiplayer
             internal Vector3 JellyLean;
             internal bool HasRendered;
             internal Vector3 LastPoint;
+            private bool tarrSterilized;
+            private float tarrFlashFactor;
+            private Material tarrSterileMat;
+            private static readonly int ColorRampId = Shader.PropertyToID("_Ramp");
+            private static readonly int HitFlashId = Shader.PropertyToID("_HitFlash");
+
+            // F37: Mirror vanilla TarrSterilizeOnWater visual reaction (sterile ramp texture + _HitFlash decay at 2.0/s).
+            internal void ApplyTarrWaterHit(Texture sterileRampTex)
+            {
+                if (Root == null || !Identifiable.IsTarr((Identifiable.Id)Species)) return;
+                if (!tarrSterilized)
+                {
+                    tarrSterilized = true;
+                    var rampField = AccessTools.Field(typeof(TarrSterilizeOnWater), "ColorRampPropertyId");
+                    int rampId = rampField != null ? (int)rampField.GetValue(null) : ColorRampId;
+                    foreach (var r in Root.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (r == null || r.sharedMaterial == null) continue;
+                        bool match = r.GetComponent<TarrFlashMarker>() != null
+                            || r.sharedMaterial.HasProperty(HitFlashId)
+                            || r.sharedMaterial.HasProperty(rampId);
+                        if (!match) continue;
+                        if (tarrSterileMat == null)
+                        {
+                            tarrSterileMat = r.material;
+                            if (sterileRampTex != null && tarrSterileMat.HasProperty(rampId))
+                                tarrSterileMat.SetTexture(rampId, sterileRampTex);
+                        }
+                        r.material = tarrSterileMat;
+                    }
+                    // Fallback: if visual mirror stripped TarrFlashMarker and headless shader reports no properties, bind first body renderer.
+                    if (tarrSterileMat == null)
+                    {
+                        foreach (var r in Root.GetComponentsInChildren<Renderer>(true))
+                        {
+                            if (r == null || r.sharedMaterial == null) continue;
+                            if (r is ParticleSystemRenderer) continue;
+                            tarrSterileMat = r.material;
+                            if (sterileRampTex != null) tarrSterileMat.SetTexture(rampId, sterileRampTex);
+                            r.material = tarrSterileMat;
+                            break;
+                        }
+                    }
+                }
+                tarrFlashFactor = 1f;
+                if (tarrSterileMat != null)
+                    tarrSterileMat.SetFloat(HitFlashId, tarrFlashFactor);
+            }
+
+            internal bool IsTarrSterilized { get { return tarrSterilized; } }
+            internal float TarrFlashFactor { get { return tarrFlashFactor; } }
+            internal bool HasTarrSterileMat { get { return tarrSterileMat != null; } }
 
             private static Vector3 ClampHoldAnchor(Vector3 eye, Vector3 dir, float distance)
             {
@@ -64,6 +116,12 @@ namespace SlimeRancherMultiplayer
             internal void Render(float now, float dt, Vector3 listener, Transform cam, long activeHeldId)
             {
                 if (Root==null) return;
+                if (tarrFlashFactor > 0f && tarrSterileMat != null && dt > 0f)
+                {
+                    tarrFlashFactor = Mathf.Max(0f, tarrFlashFactor - dt * 2f);
+                    if (tarrSterileMat.HasProperty(HitFlashId))
+                        tarrSterileMat.SetFloat(HitFlashId, tarrFlashFactor);
+                }
                 if (CueUntil > 0 && now >= CueUntil)
                 {
                     CueUntil = 0;
@@ -358,12 +416,21 @@ namespace SlimeRancherMultiplayer
         private readonly HashSet<long> captured = new HashSet<long>();
         private readonly HashSet<long> members = new HashSet<long>();
         private readonly List<long> removed = new List<long>();
+        private readonly List<KookadobaPatchNode> wildsPatches = new List<KookadobaPatchNode>();
+        private readonly Dictionary<long, KookadobaPatchNode> activeFruitBeds = new Dictionary<long, KookadobaPatchNode>();
+        private int wildsPatchesSceneHash;
         private readonly GuestWorld guestWorld = new GuestWorld();
         internal bool IsGuestWorld { get { return guestWorld.Active; } }
         internal void BeginGuestWorld(SceneContext scene) { if (!TestHostScene) guestWorld.Begin(scene); }
         private EntityAssembly assembler = new EntityAssembly();
         private float lastSnapshot;
         internal bool TestHostScene;
+#if SRMP_PAIR_TEST
+        internal static bool ForceVisualInTest;
+        private static bool SkipVisual { get { return Application.isBatchMode && !ForceVisualInTest; } }
+#else
+        private static bool SkipVisual { get { return Application.isBatchMode; } }
+#endif
 #if SRMP_PAIR_TEST
         internal bool HasActor(long id)
         {
@@ -537,6 +604,7 @@ namespace SlimeRancherMultiplayer
             {
                 if (contact.transform.IsChildOf(actor) || contact.transform.GetComponent<RemoteBody>() != null ||
                     contact.transform.GetComponent<ReplicaResources>() != null ||
+                    contact.transform.GetComponentInParent<SiloCatcher>() != null ||
                     (scene.Player != null && contact.transform.IsChildOf(scene.Player.transform))) continue;
                 var other = contact.transform.GetComponentInParent<Identifiable>();
                 if (other != null && Supports(other.id)) continue;
@@ -554,12 +622,24 @@ namespace SlimeRancherMultiplayer
                 harvestRequests[vacuumable] = Time.realtimeSinceStartup + .25f;
                 return true;
             }
-            if (movement.sqrMagnitude <= 5.29f && bag != null && bag.CanTake(model.ident))
+            if (movement.sqrMagnitude <= 5.29f && bag != null)
             {
-                if (!captures.Reserve(target, Time.frameCount) || !bag.Claim(target, model.ident)) return false;
-                vacuumPulls.Remove(body);
-                Destroyer.DestroyActor(actor.gameObject, "SRMP guest capture");
-                return true;
+                bool qHandled;
+                bool qClaimed = RanchSession.TryHostGuestClaimQuicksilver(requester, target, model.ident, out qHandled);
+                if (qHandled)
+                {
+                    if (!qClaimed) return false;
+                    vacuumPulls.Remove(body);
+                    Destroyer.DestroyActor(actor.gameObject, "SRMP guest capture quicksilver");
+                    return true;
+                }
+                if (bag.CanTake(model.ident))
+                {
+                    if (!captures.Reserve(target, Time.frameCount) || !bag.Claim(target, model.ident)) return false;
+                    vacuumPulls.Remove(body);
+                    Destroyer.DestroyActor(actor.gameObject, "SRMP guest capture");
+                    return true;
+                }
             }
             if (bag == null)
                 SteerTowardNozzle(body, from, .02f);
@@ -813,6 +893,8 @@ namespace SlimeRancherMultiplayer
                 }
                 mirror.HasUpdate = true;
                 mirror.LastUpdate = now;
+                if (type == Identifiable.Id.KOOKADOBA_FRUIT)
+                    SyncGuestKookadobaBed(entry.Id, position);
                 mirror.Sequence = frame.Sequence;
                 mirror.Track.Push(frame.Stamp,now,position,rotation,new Vector3(entry.VX,entry.VY,entry.VZ));
             }
@@ -835,6 +917,7 @@ namespace SlimeRancherMultiplayer
             foreach (long id in removed)
             {
                 if (id == ActiveHeldLarge) EndLocalHold(id);
+                ReleaseGuestKookadobaBed(id, false);
                 UnityEngine.Object.Destroy(mirrors[id].Root);
                 mirrors.Remove(id);
             }
@@ -900,7 +983,7 @@ namespace SlimeRancherMultiplayer
             var visualRoot = new GameObject("SRMP model");
             visualRoot.transform.SetParent(root.transform, false);
             int visible = 0;
-            if (!Application.isBatchMode && canonical != null)
+            if (!SkipVisual && canonical != null)
             {
                 if (canonical.GetComponentInChildren<SlimeAppearanceApplicator>(true) != null)
                 {
@@ -938,9 +1021,9 @@ namespace SlimeRancherMultiplayer
                     finally{staging.SetActive(false);UnityEngine.Object.Destroy(staging);}
                 }
             }
-            if (visible == 0 && !Application.isBatchMode)
+            if (visible == 0 && !SkipVisual)
                 visible = CopyRenderers(canonical != null ? canonical : prefab, visualRoot, assets, bird);
-            if(visible==0 && !Application.isBatchMode)
+            if(visible==0 && !SkipVisual)
             {
                 if (missingVisuals.Add(species))
                     Debug.LogWarning("[SRMP] Placeholder fallback for " + species +
@@ -1053,10 +1136,14 @@ namespace SlimeRancherMultiplayer
                     }
                     var materials=source.sharedMaterials;
                     renderer.sharedMaterials = materials;
+                    renderer.shadowCastingMode = source.shadowCastingMode;
+                    renderer.receiveShadows = source.receiveShadows;
+                    renderer.lightProbeUsage = source.lightProbeUsage;
+                    renderer.reflectionProbeUsage = source.reflectionProbeUsage;
                     if(face!=null && renderer is MeshRenderer)assets.BindFace((MeshRenderer)renderer,face,materials);
                     var properties = new MaterialPropertyBlock();
                     source.GetPropertyBlock(properties);
-                    renderer.SetPropertyBlock(properties);
+                    if (!properties.isEmpty) renderer.SetPropertyBlock(properties);
                     for(int i=0;i<materials.Length;i++)
                     {
                         source.GetPropertyBlock(properties,i);
@@ -1190,6 +1277,16 @@ namespace SlimeRancherMultiplayer
             return mirrors.TryGetValue(id, out mirror) ? mirror.Root : null;
         }
 
+        internal bool FaceCue(long id, SlimeFace.SlimeExpression expression, float duration = 0.13f)
+        {
+            Mirror mirror;
+            if (!mirrors.TryGetValue(id, out mirror) || !mirror.Slime || mirror.Root == null || mirror.Visual == null)
+                return false;
+            mirror.CueUntil = Time.realtimeSinceStartup + duration;
+            mirror.Visual.SetExpression((byte)expression);
+            return true;
+        }
+
         internal void MouthEvent(long id, int phase, Vector3 listener)
         {
             Mirror mirror;
@@ -1225,9 +1322,116 @@ namespace SlimeRancherMultiplayer
             }
         }
 
+        private void EnsureWildsPatchesCached(SceneContext scene)
+        {
+            int sceneHash = scene == null ? 0 : scene.GetInstanceID();
+            if (wildsPatches.Count > 0 && wildsPatchesSceneHash == sceneHash) return;
+            wildsPatches.Clear();
+            wildsPatchesSceneHash = sceneHash;
+            foreach (KookadobaPatchNode node in Resources.FindObjectsOfTypeAll<KookadobaPatchNode>())
+                if (node != null && node.gameObject.scene.IsValid() && node.bed != null && node.spawnJoint != null)
+                    wildsPatches.Add(node);
+        }
+
+        private void SyncGuestKookadobaBed(long actorId, Vector3 position)
+        {
+            SceneContext scene = SceneContext.Instance;
+            EnsureWildsPatchesCached(scene);
+            if (wildsPatches.Count == 0) return;
+
+            KookadobaPatchNode matched = null;
+            float bestSq = 0.85f * 0.85f;
+            for (int i = 0; i < wildsPatches.Count; i++)
+            {
+                KookadobaPatchNode node = wildsPatches[i];
+                if (node == null || node.spawnJoint == null) continue;
+                float dSq = (node.spawnJoint.transform.position - position).sqrMagnitude;
+                if (dSq <= bestSq) { bestSq = dSq; matched = node; }
+            }
+
+            KookadobaPatchNode prev;
+            activeFruitBeds.TryGetValue(actorId, out prev);
+            if (prev == matched) return;
+            if (prev != null && prev.bed != null)
+                prev.bed.SetActive(false);
+            if (matched != null)
+            {
+                if (matched.bed != null && !matched.bed.activeSelf)
+                    matched.bed.SetActive(true);
+                activeFruitBeds[actorId] = matched;
+            }
+            else
+            {
+                activeFruitBeds.Remove(actorId);
+            }
+        }
+
+        private void ReleaseGuestKookadobaBed(long actorId, bool playPulledFx)
+        {
+            KookadobaPatchNode patch;
+            if (!activeFruitBeds.TryGetValue(actorId, out patch)) return;
+            activeFruitBeds.Remove(actorId);
+            if (patch == null) return;
+            if (patch.bed != null && patch.bed.activeSelf)
+                patch.bed.SetActive(false);
+            if (playPulledFx && !Application.isBatchMode && patch.pulledFx != null && patch.spawnJoint != null && patch.gameObject.activeInHierarchy)
+                SRBehaviour.SpawnAndPlayFX(patch.pulledFx, patch.spawnJoint.transform.position, patch.spawnJoint.transform.rotation);
+        }
+
+        internal void TarrWaterHit(long id, Texture sterileRampTex)
+        {
+            Mirror mirror;
+            if (!mirrors.TryGetValue(id, out mirror) || mirror == null) return;
+            mirror.ApplyTarrWaterHit(sterileRampTex);
+        }
+
+#if SRMP_PAIR_TEST
+        internal string DescribeTarrRenderers(long id)
+        {
+            Mirror mirror;
+            if (!mirrors.TryGetValue(id, out mirror) || mirror == null || mirror.Root == null) return "no-mirror";
+            var rs = mirror.Root.GetComponentsInChildren<Renderer>(true);
+            var sb = new System.Text.StringBuilder();
+            sb.Append("cnt=" + rs.Length);
+            foreach (var r in rs)
+            {
+                if (r == null) continue;
+                sb.Append(" |" + r.name + ":" + r.GetType().Name + ":smat=" + (r.sharedMaterial != null ? r.sharedMaterial.name : "NULL") +
+                    ":mat=" + (r.material != null ? r.material.name : "NULL"));
+            }
+            return sb.ToString();
+        }
+#endif
+
+        internal bool GetTarrVisualState(long id, out bool sterilized, out float flashFactor, out bool hasMat)
+        {
+            sterilized = false;
+            flashFactor = 0f;
+            hasMat = false;
+            Mirror mirror;
+            if (!mirrors.TryGetValue(id, out mirror) || mirror == null) return false;
+            sterilized = mirror.IsTarrSterilized;
+            flashFactor = mirror.TarrFlashFactor;
+            hasMat = mirror.HasTarrSterileMat;
+            return true;
+        }
+
+        internal bool HasNearbyTarr(Vector3 position, float maxDist)
+        {
+            float maxSq = maxDist * maxDist;
+            foreach (var mirror in mirrors.Values)
+            {
+                if (mirror == null || mirror.Root == null || !mirror.Root.activeInHierarchy) continue;
+                if (!Identifiable.IsTarr((Identifiable.Id)mirror.Species)) continue;
+                if ((mirror.Root.transform.position - position).sqrMagnitude <= maxSq) return true;
+            }
+            return false;
+        }
+
         internal void Collect(long id, SceneContext scene)
         {
             captured.Add(id);
+            ReleaseGuestKookadobaBed(id, true);
             var vac=scene.Player.GetComponentInChildren<WeaponVacuum>();
             Mirror mirror;
             if (mirrors.TryGetValue(id,out mirror))
@@ -1261,6 +1465,11 @@ namespace SlimeRancherMultiplayer
             captured.Clear();
             members.Clear();
             windows.Clear();
+            foreach (KookadobaPatchNode patch in activeFruitBeds.Values)
+                if (patch != null && patch.bed != null && patch.bed.activeSelf) patch.bed.SetActive(false);
+            activeFruitBeds.Clear();
+            wildsPatches.Clear();
+            wildsPatchesSceneHash = 0;
             if (!keepGuestWorld) guestWorld.End();
             assembler = new EntityAssembly();
             lastSnapshot = 0;

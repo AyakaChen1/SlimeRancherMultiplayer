@@ -19,6 +19,7 @@ namespace SlimeRancherMultiplayer
         private static readonly System.Reflection.FieldInfo VacAnimatorField = AccessTools.Field(typeof(WeaponVacuum), "vacAnimator");
         private static readonly System.Reflection.FieldInfo AnimHoldingIdField = AccessTools.Field(typeof(WeaponVacuum), "animHoldingId");
         private float nextLiquid, nextSiloTake, nextBurst, lastHeldAt;
+        private VacAccelerationHelper siloOutputAccel;
         private long lastHeldId;
         private bool wasGuestHolding;
         internal static bool AllowDupe { get; private set; }
@@ -269,10 +270,14 @@ namespace SlimeRancherMultiplayer
             doors.Reset();
             worldSync.Reset();
             nextLiquid = nextSiloTake = nextBurst = lastHeldAt = 0;
+            siloOutputAccel = null;
+            guestRadActiveUntil = 0f;
             lastHeldId = 0;
             wasGuestHolding = false;
             if (transport.IsListening) AllowDupe = PlayerPrefs.GetInt("SRMP.allowDupe", 0) != 0;
             burstGordos.Clear();
+            strainingGordos.Clear();
+            playingBurstGordos.Clear();
             meals.Clear();
             sentGordos.Clear();
             SyncErrors=0;
@@ -349,11 +354,23 @@ namespace SlimeRancherMultiplayer
 
             float now = Time.realtimeSinceStartup;
             int region=(int)scene.RegionRegistry.GetCurrentRegionSetId();
-            if(!host && lastRegion!=region)
+            if(lastRegion!=region)
             {
-                entities.Clear();
-                link.LoseBaseline();
-                nextReady=0;
+                // Conservative exit recovery (36c/37/56b): if either host or guest left VALLEY
+                // directly into HOME without hitting AmmoModeTrigger.OnTriggerExit, restore DEFAULT mode.
+                if (lastRegion == (int)MonomiPark.SlimeRancher.Regions.RegionRegistry.RegionSetId.VALLEY &&
+                    region == (int)MonomiPark.SlimeRancher.Regions.RegionRegistry.RegionSetId.HOME &&
+                    scene.PlayerState != null &&
+                    scene.PlayerState.GetAmmoMode() == PlayerState.AmmoMode.NIMBLE_VALLEY)
+                {
+                    scene.PlayerState.SetAmmoMode(PlayerState.AmmoMode.DEFAULT);
+                }
+                if(!host)
+                {
+                    entities.Clear();
+                    link.LoseBaseline();
+                    nextReady=0;
+                }
             }
             lastRegion=region;
             if (host && connected && bags.Count > 0) SyncJobs(scene, now);
@@ -454,7 +471,7 @@ namespace SlimeRancherMultiplayer
                     {
                         if (transport.IsLoopback) Debug.Log("[SRMP IP] Host sent ranch baseline");
                         SendGordoBursts(scene, player, true);
-                        transport.SendWorldTo(player, new WorldFrame { Kind = WorldMessage.Baseline, Session = session });
+                        transport.SendWorldTo(player, new WorldFrame { Kind = WorldMessage.Baseline, Session = session, Sequence = GetOrAssignConnEpoch(player) });
                     }
                 }
                 nextEntities = now + 0.035f;
@@ -688,6 +705,7 @@ namespace SlimeRancherMultiplayer
                     SyncJobs(scene, nowReady, sender);
                     SyncLedger(scene, nowReady, true);
                     SendInventory(sender);
+                    SendGuestValleyPlortSync(sender);
                     plots.SendAllTo(scene, transport, sender, session);
                     doors.SendAllTo(scene, transport, sender, session);
                     worldSync.SendAllTo(scene, transport, sender, session);
@@ -709,6 +727,8 @@ namespace SlimeRancherMultiplayer
             {
                 if (!host)
                 {
+                    if (frame.Sequence == 0) return;
+                    if (frame.Sequence > activeConnEpoch) activeConnEpoch = frame.Sequence;
                     link.Acknowledge();
                     ReportSynchronized();
                     if (transport.IsLoopback && link.IsSynchronized) Debug.Log("[SRMP IP] Guest synchronized");
@@ -830,7 +850,9 @@ namespace SlimeRancherMultiplayer
                 bag.Changed = Identifiable.Id.NONE;
                 bool acted = frame.Kind == WorldMessage.Pull
                     ? entities.Pull(scene, frame.Actor, requester.Position, bag, requester)
-                    : bag.Release(scene, requester.Position, frame, sender);
+                    : (IsPeerInTempAmmo(sender) && (Identifiable.Id)frame.Species == Identifiable.Id.QUICKSILVER_PLORT
+                        ? ReleaseGuestValleyPlort(scene, sender, requester, frame, bag)
+                        : bag.Release(scene, requester.Position, frame, sender));
                 if (bag.Changed != Identifiable.Id.NONE)
                 {
                     var update = bag.State(session,bag.Changed);
@@ -920,11 +942,14 @@ namespace SlimeRancherMultiplayer
             if (snapshot.GordoBurst)
             {
                 burstGordos.Add(snapshot.Location);
-                HideGordo(scene, snapshot.Location);
+                if (!playingBurstGordos.Contains(snapshot.Location))
+                    HideGordo(scene, snapshot.Location);
             }
             else if (snapshot.Feeding)
             {
-                if (!burstGordos.Contains(snapshot.Location))
+                if (snapshot.State == GordoStrainState)
+                    StartGuestGordoBurst(scene, snapshot.Location);
+                else if (!burstGordos.Contains(snapshot.Location))
                 {
                     meals[snapshot.Location] = snapshot.State;
                     ApplyMeals(scene,snapshot.Location,snapshot.State);
@@ -937,6 +962,7 @@ namespace SlimeRancherMultiplayer
         {
             if (session != 0 && transport.IsListening)
                 transport.SendWorld(new WorldFrame { Kind = WorldMessage.Stop, Session = session });
+            CommitGuestValleyPlortsCache();
             poseHeartbeat=0;
             inventoryRevision = releaseSequence = 0;
             if(active==this)active=null;
@@ -979,6 +1005,7 @@ namespace SlimeRancherMultiplayer
             ResetTempAmmoPeer(player);
             ResetValley09bPeer(player);
             clearedDeaths.Remove(player);
+            peerConnEpochs.Remove(player);
             ignorePullUntil.Remove(player);
             pullAllowedAt.Remove(player);
             refreshAllowedAt.Remove(player);
@@ -1012,6 +1039,8 @@ namespace SlimeRancherMultiplayer
             lastHeldId = 0;
             wasGuestHolding = false;
             burstGordos.Clear();
+            strainingGordos.Clear();
+            playingBurstGordos.Clear();
             meals.Clear();
             sentGordos.Clear();
         }
@@ -1143,6 +1172,7 @@ namespace SlimeRancherMultiplayer
                         if (h.collider == null || h.collider.isTrigger) continue;
                         if (h.transform.GetComponentInParent<RemoteBody>() != null) continue;
                         if (h.transform.GetComponentInParent<SiloCatcher>() != null) continue;
+                        if (h.transform.GetComponentInParent<Identifiable>() != null) continue;
                         if (h.distance < nearestWall) nearestWall = h.distance;
                     }
                     foreach (var hit in hits)
@@ -1164,9 +1194,13 @@ namespace SlimeRancherMultiplayer
             Identifiable.Id itemId;
             if (!RanchWorldSync.TryDescribeCatcher(scene, catcher, out plotKey, out packedSlot, out itemId))
                 return false;
-            // V04/V25/V18: Always allow pulling out of the collector into the physical world (even when bag is full).
+            // V04/V25/V18/V40: Always allow pulling out of the collector into the physical world (even when bag is full).
+            // Match vanilla SiloCatcher.OnTriggerStay cadence (0.25s / accelerationOutput.Factor, ramping 1.0 -> 1.75).
             // Capture FX plays only after the physical actor actually reaches the nozzle and enters the bag.
-            nextSiloTake = now + 0.14f;
+            if (siloOutputAccel == null) siloOutputAccel = VacAccelerationHelper.CreateOutput();
+            float factor = Mathf.Max(1f, siloOutputAccel.Factor);
+            nextSiloTake = now + 0.25f / factor;
+            siloOutputAccel.OnTriggered();
             byte[] pkt = new WorldSyncFrame
             {
                 Session = session,

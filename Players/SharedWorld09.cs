@@ -57,6 +57,11 @@ namespace SlimeRancherMultiplayer
                 h.Patch(maybePopup,
                     prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "GuardGuestMarketTutorialPopup")));
 
+            MethodInfo econUpdate = AccessTools.Method(typeof(EconomyDirector), "Update");
+            if (econUpdate != null)
+                h.Patch(econUpdate,
+                    prefix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "GuardGuestEconomyUpdate")));
+
             MethodInfo resetPrices = AccessTools.Method(typeof(EconomyDirector), "ResetPrices",
                 new[] { typeof(WorldModel), typeof(int) });
             if (resetPrices != null)
@@ -139,6 +144,11 @@ namespace SlimeRancherMultiplayer
             {
                 scene.TutorialDirector.MarkTutorialCompleted(TutorialDirector.Id.MARKET);
             }
+        }
+
+        private static bool GuardGuestEconomyUpdate()
+        {
+            return !GuestVacuumActive;
         }
 
         private static void AfterEconomyResetPrices()

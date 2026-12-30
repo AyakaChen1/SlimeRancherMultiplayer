@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using HarmonyLib;
 using MonomiPark.SlimeRancher.DataModel;
 using UnityEngine;
@@ -30,6 +31,18 @@ namespace SlimeRancherMultiplayer
             harmony.Patch(AccessTools.Method(typeof(SpawnResource), "UpdateToTime"), prefix: resource);
             harmony.Patch(AccessTools.Method(typeof(Identifiable), "OnEnable"),
                 postfix: new HarmonyMethod(AccessTools.Method(typeof(GuestWorld), "OnActorEnabled")));
+            MethodInfo spawnKookadoba = AccessTools.Method(typeof(ZoneDirector), "SpawnKookadoba");
+            if (spawnKookadoba != null)
+                harmony.Patch(spawnKookadoba,
+                    prefix: new HarmonyMethod(AccessTools.Method(typeof(GuestWorld), "RunLocalPopulation")));
+            MethodInfo phaseUpdate = AccessTools.Method(typeof(PhaseSiteDirector), "Update");
+            if (phaseUpdate != null)
+                harmony.Patch(phaseUpdate,
+                    prefix: new HarmonyMethod(AccessTools.Method(typeof(GuestWorld), "RunLocalPopulation")));
+            MethodInfo phaseReset = AccessTools.Method(typeof(PhaseSiteDirector), "ResetAllSites");
+            if (phaseReset != null)
+                harmony.Patch(phaseReset,
+                    prefix: new HarmonyMethod(AccessTools.Method(typeof(GuestWorld), "RunLocalPopulation")));
         }
 
         private bool OwnsCurrentRegion()
@@ -56,6 +69,16 @@ namespace SlimeRancherMultiplayer
         }
 
         internal bool Active { get { return current == this; } }
+
+        private static void HideLocalKookadobaPatches()
+        {
+            foreach (KookadobaPatchNode node in Resources.FindObjectsOfTypeAll<KookadobaPatchNode>())
+            {
+                if (node == null || !node.gameObject.scene.IsValid()) continue;
+                if (node.bed != null && node.bed.activeSelf) node.bed.SetActive(false);
+                if (node.spawnJoint != null && node.spawnJoint.gameObject.activeSelf) node.spawnJoint.gameObject.SetActive(false);
+            }
+        }
         internal bool IsHidden(GameObject obj) { return hidden.Contains(obj); }
 
         internal void Begin(SceneContext value)
@@ -65,6 +88,7 @@ namespace SlimeRancherMultiplayer
             scene = value;
             region = (int)scene.RegionRegistry.GetCurrentRegionSetId();
             current = this;
+            HideLocalKookadobaPatches();
             // One census per region. An actor leaving the network interest
             // radius must never reveal an unrelated local copy in its place.
             foreach (var pair in scene.GameModel.AllActors())

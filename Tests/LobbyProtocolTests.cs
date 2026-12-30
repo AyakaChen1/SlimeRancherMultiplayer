@@ -39,6 +39,15 @@ internal static class LobbyProtocolTests
         Check(!LobbyProtocol.TryReadId(" +1", out lobby), "signed id rejected");
         Check(LobbyProtocol.IsCompatible(LobbyProtocol.Marker, "76561198000000000", 76561198000000000UL), "compatible host");
         Check(!LobbyProtocol.IsCompatible("srmp/1", "76561198000000000", 76561198000000000UL), "protocol mismatch");
+        Check(!LobbyProtocol.IsCompatible("srmp/38", "76561198000000000", 76561198000000000UL), "srmp/38 rejected by srmp/39");
+        WorldFrame baseDecoded;
+        Check(!WorldFrame.TryDecode(WorldFrame.Encode(new WorldFrame { Kind = WorldMessage.Baseline, Session = 1, Sequence = 0 }), out baseDecoded), "baseline zero connEpoch rejected");
+        Check(WorldFrame.TryDecode(WorldFrame.Encode(new WorldFrame { Kind = WorldMessage.Baseline, Session = 1, Sequence = 7 }), out baseDecoded) && baseDecoded.Sequence == 7, "baseline connEpoch round trip");
+        CoopFrame koDecoded;
+        Check(!CoopFrame.TryDecode(new CoopFrame { Action = CoopAction.Knockout, Session = 1, Sequence = 1, Actor = 0 }.Encode(), true, out koDecoded), "knockout zero connEpoch rejected");
+        Check(!CoopFrame.TryDecode(new CoopFrame { Action = CoopAction.Cleared, Session = 1, Sequence = 1, Actor = 0 }.Encode(), false, out koDecoded), "cleared zero connEpoch rejected");
+        Check(CoopFrame.TryDecode(new CoopFrame { Action = CoopAction.Knockout, Session = 1, Sequence = 1, Actor = 7 }.Encode(), true, out koDecoded) && koDecoded.Actor == 7, "knockout connEpoch round trip");
+        Check(CoopFrame.TryDecode(new CoopFrame { Action = CoopAction.Cleared, Session = 1, Sequence = 1, Actor = 7 }.Encode(), false, out koDecoded) && koDecoded.Actor == 7, "cleared connEpoch round trip");
         Check(!LobbyProtocol.IsCompatible(LobbyProtocol.Marker, "76561198000000000", 76561198000000001UL), "host changed");
         Check(!LobbyProtocol.IsCompatible(LobbyProtocol.Marker, "", 76561198000000000UL), "missing host metadata");
         Check(LobbyProtocol.FormatId(ulong.MaxValue) == "18446744073709551615", "full width Steam ID");
@@ -110,7 +119,7 @@ internal static class LobbyProtocolTests
         var ready = new WorldFrame { Kind = WorldMessage.Ready, Session = 42 };
         WorldFrame restored;
         Check(WorldFrame.TryDecode(WorldFrame.Encode(ready), out restored) && restored.Kind == WorldMessage.Ready, "guest readiness round trip");
-        var baseline = new WorldFrame { Kind = WorldMessage.Baseline, Session = 42 };
+        var baseline = new WorldFrame { Kind = WorldMessage.Baseline, Session = 42, Sequence = 1 };
         Check(WorldFrame.TryDecode(WorldFrame.Encode(baseline), out restored) && restored.Kind == WorldMessage.Baseline, "host acknowledgement round trip");
         link.Offer(42, 0);
         Check(link.CurrentOffer(6.9f) == 42 && link.CurrentOffer(7) == 0, "stale invites expire");

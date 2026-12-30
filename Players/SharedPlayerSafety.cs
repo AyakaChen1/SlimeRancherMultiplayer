@@ -10,12 +10,15 @@ namespace SlimeRancherMultiplayer
         private readonly Dictionary<int, HashSet<ulong>> safetyRadContacts = new Dictionary<int, HashSet<ulong>>();
         private readonly Dictionary<int, HashSet<ulong>> safetyTriggerContacts = new Dictionary<int, HashSet<ulong>>();
         private readonly Dictionary<ulong, float> safetyRadAccum = new Dictionary<ulong, float>();
+        private readonly Dictionary<ulong, float> safetyRadPulseAccum = new Dictionary<ulong, float>();
+        private readonly Dictionary<ulong, float> safetyRadNextPulse = new Dictionary<ulong, float>();
         private readonly Dictionary<ulong, float> safetyRadNextHit = new Dictionary<ulong, float>();
         private readonly Dictionary<long, float> safetyHazardCooldown = new Dictionary<long, float>();
         private readonly List<ulong> safetyPrunePeers = new List<ulong>();
 
         private const float SafetyRadThreshold = 25f;
         private const float SafetyRadCooldown = 0.5f;
+        private const float SafetyRadPulseInterval = 0.10f;
         private const float SafetyHazardDefaultCooldown = 0.4f;
         private const int SafetyMaxSingleDamage = 500;
 
@@ -57,6 +60,8 @@ namespace SlimeRancherMultiplayer
             safetyRadContacts.Clear();
             safetyTriggerContacts.Clear();
             safetyRadAccum.Clear();
+            safetyRadPulseAccum.Clear();
+            safetyRadNextPulse.Clear();
             safetyRadNextHit.Clear();
             safetyHazardCooldown.Clear();
             safetyPrunePeers.Clear();
@@ -65,6 +70,8 @@ namespace SlimeRancherMultiplayer
         private void ResetPlayerSafetyPeer(ulong peer)
         {
             safetyRadAccum.Remove(peer);
+            safetyRadPulseAccum.Remove(peer);
+            safetyRadNextPulse.Remove(peer);
             safetyRadNextHit.Remove(peer);
             foreach (KeyValuePair<int, HashSet<ulong>> pair in safetyRadContacts)
                 pair.Value.Remove(peer);
@@ -176,19 +183,38 @@ namespace SlimeRancherMultiplayer
         internal static bool ApplyRadExposureForGuest(RanchSession host, ulong peer, float radPerSecond, float dt, Vector3 sourcePos, long actorId, float now)
         {
             if (host == null || peer == 0 || radPerSecond <= 0f || dt <= 0f) return false;
+            float delta = radPerSecond * dt;
+
+            // F39: Emit lightweight continuous Effect.Rad pulses so guest RadMeter and green Overlay respond immediately
+            // and stay active while exposed, decoupled from the damage threshold/cooldown below.
+            float pulseAcc;
+            host.safetyRadPulseAccum.TryGetValue(peer, out pulseAcc);
+            pulseAcc += delta;
+            float nextPulse;
+            host.safetyRadNextPulse.TryGetValue(peer, out nextPulse);
+            if (now >= nextPulse && pulseAcc >= 1f)
+            {
+                int radPulse = Mathf.Clamp(Mathf.FloorToInt(pulseAcc), 1, 200);
+                host.safetyRadPulseAccum[peer] = Mathf.Max(0f, pulseAcc - radPulse);
+                host.safetyRadNextPulse[peer] = now + SafetyRadPulseInterval;
+                host.Emit(CoopAction.Effect, sourcePos, (int)Effect.Rad | (radPulse << 8), actorId, peer);
+            }
+            else
+            {
+                host.safetyRadPulseAccum[peer] = Mathf.Min(pulseAcc, 200f);
+            }
+
             float acc;
             host.safetyRadAccum.TryGetValue(peer, out acc);
-            acc += radPerSecond * dt;
+            acc += delta;
 
             float nextHit;
             host.safetyRadNextHit.TryGetValue(peer, out nextHit);
             if (acc >= SafetyRadThreshold && now >= nextHit)
             {
-                int radPulse = Mathf.Clamp(Mathf.RoundToInt(acc), 1, 200);
                 int dmg = Mathf.Clamp(Mathf.RoundToInt(acc * 0.2f), 5, 25);
                 host.safetyRadAccum[peer] = Mathf.Max(0f, acc - SafetyRadThreshold);
                 host.safetyRadNextHit[peer] = now + SafetyRadCooldown;
-                host.Emit(CoopAction.Effect, sourcePos, (int)Effect.Rad | (radPulse << 8), actorId, peer);
                 host.Emit(CoopAction.Bite, sourcePos, dmg, actorId, peer);
                 return true;
             }

@@ -28,6 +28,8 @@ namespace SlimeRancherMultiplayer
             active = profile;
             harmony.Patch(AccessTools.Method(typeof(FileStorageProvider), "SavePath"),
                 prefix: new HarmonyMethod(AccessTools.Method(typeof(MultiplayerProfile), "UseIsolatedPath")));
+            harmony.Patch(AccessTools.Method(typeof(FileStorageProvider), "ToPath", new[] { typeof(string) }),
+                prefix: new HarmonyMethod(AccessTools.Method(typeof(MultiplayerProfile), "UsePersistentProfileForSettings")));
             harmony.Patch(AccessTools.Method(typeof(WeaponVacuum), "UpdateVacModeForInputs"),
                 postfix: new HarmonyMethod(AccessTools.Method(typeof(MultiplayerProfile), "SyncGuestInput")));
             RanchSession.InstallGordoSync(harmony);
@@ -114,6 +116,21 @@ namespace SlimeRancherMultiplayer
         internal static void RestoreHost()
         {
             active = profile;
+        }
+
+        private static bool IsPersistentSettingFile(string fileName)
+        {
+            return string.Equals(fileName, "slimerancher.prf", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, "slimerancher.cfg", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // P42: Keep player preferences (slimerancher.prf / slimerancher.cfg) in the persistent isolated profile root
+        // so guest reconnects (which create a fresh guest/<guid> folder for save isolation) do not reset settings.
+        private static bool UsePersistentProfileForSettings(string __0, ref string __result)
+        {
+            if (string.IsNullOrEmpty(profile) || !IsPersistentSettingFile(__0)) return true;
+            __result = Path.Combine(profile, __0);
+            return false;
         }
 
         private static bool UseIsolatedPath(ref string __result)

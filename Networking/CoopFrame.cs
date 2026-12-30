@@ -91,13 +91,14 @@ namespace SlimeRancherMultiplayer
                 if (action == CoopAction.ToyReceipt && (f.Sequence == 0 || f.Value < 0 || f.Value > 3)) return false;
                 if (action == CoopAction.Receipt && (f.Actor < 1 || f.Actor > (int)RanchOrder.Sleep || f.Value < 0 || f.Value > 2)) return false;
                 if (action == CoopAction.Dawn && (f.Actor <= 0 || f.Actor > 1000000000000L)) return false;
-                if ((action == CoopAction.Knockout || action == CoopAction.Cleared) && f.Sequence == 0) return false;
+                if ((action == CoopAction.Knockout || action == CoopAction.Cleared) &&
+                    (f.Sequence == 0 || f.Actor <= 0 || f.Actor > uint.MaxValue)) return false;
                 if (action == CoopAction.Bite && (f.Value <= 0 || f.Value > 500)) return false;
                 if (action == CoopAction.Sale && (f.Value < 0 || f.Value > 1000000)) return false;
                 if (action == CoopAction.Chomp && (f.Value < 0 || f.Value > 2)) return false;
                 if (action == CoopAction.Burst && (f.Value < 0 || f.Value > 500 || Math.Abs(f.X) > 5 || Math.Abs(f.Y) > 5 || Math.Abs(f.Z) > 5)) return false;
                 if (action == CoopAction.Coins && (f.Value < 1 || f.Value > 6)) return false;
-                if (action == CoopAction.Effect && ((f.Value & 255) < 1 || (f.Value & 255) > 13 ||
+                if (action == CoopAction.Effect && ((f.Value & 255) < 1 || (f.Value & 255) > 14 ||
                     f.Value < 0 || (f.Value >> 8) > short.MaxValue)) return false;
                 if (host && (f.Value < 0 || f.Value > 15)) return false;
                 frame = f;

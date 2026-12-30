@@ -18,6 +18,7 @@ namespace SlimeRancherMultiplayer
         private const byte ValleyOpAmmoPickup = 3;
         private const byte ValleyOpRequestExtend = 4;
         private const byte ValleyOpPlortCollected = 5;
+        private const byte ValleyOpPersonalPlort = 6;
         private const float ValleyActivateMaxDistSq = 18f * 18f;
         private const float ValleyPadMaxDistSq = 28f * 28f;
         private const int ValleyMaxAmmoPerPickup = 100;
@@ -33,7 +34,19 @@ namespace SlimeRancherMultiplayer
         private uint valleySeqSent;
         private uint valleySeqRecv;
         private bool valleySeqSeen;
-        private int lastSyncedHostValleyPlorts = -1;
+        private static readonly FieldInfo QuicksilverCollectorTimeDirField =
+            AccessTools.Field(typeof(QuicksilverPlortCollector), "timeDirector");
+        private static readonly FieldInfo QuicksilverCollectorTimerField =
+            AccessTools.Field(typeof(QuicksilverPlortCollector), "timer");
+
+        // Z35/46: Per-player QUICKSILVER_PLORT ownership (never shared-overwritten from host slot 0).
+        // Persisted independently in SRML world data under "guest_valley_plorts_v1" (never in GuestBag.All / guest_v1).
+        internal static readonly Dictionary<ulong, byte> LoadedGuestValleyPlorts = new Dictionary<ulong, byte>();
+        private const string GuestValleyPlortsSaveKey = "guest_valley_plorts_v1";
+        private readonly Dictionary<ulong, byte> guestValleyPlorts = new Dictionary<ulong, byte>();
+        private readonly Dictionary<ulong, uint> guestValleyPlortRev = new Dictionary<ulong, uint>();
+        private readonly HashSet<long> claimedQuicksilverActors = new HashSet<long>();
+        private uint guestValleyPlortRevisionRecv;
         private readonly Dictionary<ulong, uint> lastValleyActionSeqByPeer = new Dictionary<ulong, uint>();
         private readonly Dictionary<int, double> lastValleyReplacerUntil = new Dictionary<int, double>();
         private readonly Dictionary<int, double> lastValleyCheckpointUntil = new Dictionary<int, double>();
@@ -73,6 +86,61 @@ namespace SlimeRancherMultiplayer
                     postfix: new HarmonyMethod(AccessTools.Method(typeof(RanchSession), "AfterHostQuicksilverCollector")));
         }
 
+        private void CommitGuestValleyPlortsCache()
+        {
+            if (transport == null || !transport.IsListening || Levels.isMainMenu()) return;
+            LoadedGuestValleyPlorts.Clear();
+            foreach (KeyValuePair<ulong, byte> kv in guestValleyPlorts)
+                if (kv.Key != 0 && kv.Value > 0 && kv.Value <= 250)
+                    LoadedGuestValleyPlorts[kv.Key] = kv.Value;
+        }
+
+        internal static void SaveGuestValleyPlorts(SRML.SR.SaveSystem.Data.CompoundDataPiece data)
+        {
+            if (data == null) return;
+            if (active != null && active.transport != null && active.transport.IsListening)
+            {
+                LoadedGuestValleyPlorts.Clear();
+                foreach (KeyValuePair<ulong, byte> kv in active.guestValleyPlorts)
+                    if (kv.Key != 0 && kv.Value > 0 && kv.Value <= 250)
+                        LoadedGuestValleyPlorts[kv.Key] = kv.Value;
+            }
+            List<string> rows = new List<string>();
+            foreach (KeyValuePair<ulong, byte> kv in LoadedGuestValleyPlorts)
+                if (kv.Key != 0 && kv.Value > 0 && kv.Value <= 250)
+                    rows.Add(kv.Key + "," + kv.Value);
+            data.SetValue(GuestValleyPlortsSaveKey, string.Join(";", rows.ToArray()));
+        }
+
+        internal static void LoadGuestValleyPlorts(SRML.SR.SaveSystem.Data.CompoundDataPiece data)
+        {
+            LoadedGuestValleyPlorts.Clear();
+            if (data != null && data.HasPiece(GuestValleyPlortsSaveKey))
+            {
+                string raw = data.GetValue<string>(GuestValleyPlortsSaveKey);
+                if (!string.IsNullOrEmpty(raw))
+                {
+                    foreach (string row in raw.Split(';'))
+                    {
+                        if (string.IsNullOrEmpty(row)) continue;
+                        string[] fields = row.Split(',');
+                        ulong owner;
+                        byte count;
+                        if (fields.Length != 2 || !ulong.TryParse(fields[0], out owner) || owner == 0 ||
+                            !byte.TryParse(fields[1], out count) || count == 0 || count > 250)
+                            continue;
+                        LoadedGuestValleyPlorts[owner] = count;
+                    }
+                }
+            }
+            if (active != null && active.transport != null && active.transport.IsListening)
+            {
+                active.guestValleyPlorts.Clear();
+                foreach (KeyValuePair<ulong, byte> kv in LoadedGuestValleyPlorts)
+                    active.guestValleyPlorts[kv.Key] = kv.Value;
+            }
+        }
+
         private void ResetValley09b()
         {
             applyingRemoteValleyState = false;
@@ -80,7 +148,20 @@ namespace SlimeRancherMultiplayer
             valleySeqSent = 0;
             valleySeqRecv = 0;
             valleySeqSeen = false;
-            lastSyncedHostValleyPlorts = -1;
+            guestValleyPlorts.Clear();
+            if (Levels.isMainMenu())
+            {
+                LoadedGuestValleyPlorts.Clear();
+            }
+            else if (transport != null && transport.IsListening)
+            {
+                foreach (KeyValuePair<ulong, byte> kv in LoadedGuestValleyPlorts)
+                    if (kv.Key != 0 && kv.Value > 0 && kv.Value <= 250)
+                        guestValleyPlorts[kv.Key] = kv.Value;
+            }
+            guestValleyPlortRev.Clear();
+            claimedQuicksilverActors.Clear();
+            guestValleyPlortRevisionRecv = 0;
             lastValleyActionSeqByPeer.Clear();
             lastValleyReplacerUntil.Clear();
             lastValleyCheckpointUntil.Clear();
@@ -131,10 +212,10 @@ namespace SlimeRancherMultiplayer
                 return false;
             }
             if ((op != ValleyOpRequestActivate && op != ValleyOpState && op != ValleyOpAmmoPickup &&
-                 op != ValleyOpRequestExtend && op != ValleyOpPlortCollected) ||
+                 op != ValleyOpRequestExtend && op != ValleyOpPlortCollected && op != ValleyOpPersonalPlort) ||
                 string.IsNullOrEmpty(generatorId) || generatorId.Length > 128 ||
                 (op == ValleyOpAmmoPickup ? (state == 0 || state > ValleyMaxAmmoPerPickup) :
-                 op == ValleyOpPlortCollected ? (state > 250) : state > 3))
+                 (op == ValleyOpPlortCollected || op == ValleyOpPersonalPlort) ? (state > 250) : state > 3))
                 return false;
             return true;
         }
@@ -202,7 +283,8 @@ namespace SlimeRancherMultiplayer
             if (active == null || __instance == null || active.transport == null || active.transport.IsListening)
                 return false;
             if (active.InDifferentWorld) return false;
-            string genId = __instance.id;
+            string genId = null;
+            try { genId = __instance.id; } catch (NullReferenceException) { return false; }
             if (string.IsNullOrEmpty(genId)) return false;
             // Only forward request to host when generator is currently INACTIVE.
             if (__instance.GetState() != QuicksilverEnergyGenerator.State.INACTIVE) return false;
@@ -255,6 +337,31 @@ namespace SlimeRancherMultiplayer
             if (!__result || !GuestVacuumActive || active == null || active.transport == null || active.transport.IsListening)
                 return;
             if (!IsTemporaryAmmoId(__0) || __1 <= 0) return;
+            // Push an immediate Pose (preserving real velocity, pitch, and vac flags) before
+            // ValleyOpAmmoPickup so the host sees the player's current replacer position while moving.
+            SceneContext scene = SceneContext.Instance;
+            if (scene != null && scene.Player != null && scene.RegionRegistry != null)
+            {
+                float now = Time.realtimeSinceStartup;
+                Vector3 pos = scene.Player.transform.position;
+                Vector3 vel = active.MeasurePlayerVelocity(scene.Player, pos, now);
+                active.lastPlayerPos = pos;
+                active.lastPoseSentAt = now;
+                active.transport.SendWorld(new WorldFrame
+                {
+                    Kind = WorldMessage.Pose,
+                    Session = active.session,
+                    Player = 0,
+                    Sequence = ++active.sequence,
+                    Region = (byte)scene.RegionRegistry.GetCurrentRegionSetId(),
+                    Stamp = (uint)(now * 1000f),
+                    X = pos.x, Y = pos.y, Z = pos.z,
+                    Yaw = scene.Player.transform.eulerAngles.y,
+                    VX = vel.x, VY = vel.y, VZ = vel.z,
+                    Pitch = MeasurePitch(),
+                    Flags = active.MeasurePoseFlags(scene.Player)
+                });
+            }
             int clamped = Math.Min(__1, ValleyMaxAmmoPerPickup);
             byte[] payload = EncodeValleyFrame(ValleyOpAmmoPickup, "ammo", (byte)clamped, false, (double)(short)__0, 0f);
             if (payload == null) return;
@@ -281,60 +388,202 @@ namespace SlimeRancherMultiplayer
             return !GuestVacuumActive;
         }
 
-        private static bool BeforeQuicksilverCollectorUpdate(out int __state)
+        internal byte GetGuestValleyPlortCount(ulong peer)
         {
-            __state = -1;
-            if (GuestVacuumActive) return false;
-            if (IsHostingSession && active != null && SceneContext.Instance != null && SceneContext.Instance.PlayerState != null)
-            {
-                Ammo valley = SceneContext.Instance.PlayerState.GetAmmo(PlayerState.AmmoMode.NIMBLE_VALLEY);
-                if (valley != null) __state = valley.GetSlotCount(0);
-            }
+            byte count;
+            return guestValleyPlorts.TryGetValue(peer, out count) ? count : (byte)0;
+        }
+
+        internal bool TryClaimQuicksilverActor(long actorId)
+        {
+            // Real dynamically spawned Quicksilver plort actor IDs are often negative in Slime Rancher.
+            if (actorId == 0) return false;
+            return claimedQuicksilverActors.Add(actorId);
+        }
+
+        internal bool AddGuestValleyPlort(ulong peer, int delta)
+        {
+            if (peer == 0 || delta <= 0) return false;
+            byte cur = GetGuestValleyPlortCount(peer);
+            if (cur >= 250) return false;
+            int next = Math.Min(250, cur + delta);
+            if (next <= cur) return false;
+            guestValleyPlorts[peer] = (byte)next;
+            CommitGuestValleyPlortsCache();
+            SendGuestValleyPlortSync(peer);
             return true;
         }
 
-        private static void AfterHostQuicksilverCollector(int __state)
+        internal void SendGuestValleyPlortSync(ulong peer, long actorId = 0)
         {
-            if (__state < 0 || !IsHostingSession || active == null || SceneContext.Instance == null || SceneContext.Instance.PlayerState == null)
-                return;
-            Ammo valley = SceneContext.Instance.PlayerState.GetAmmo(PlayerState.AmmoMode.NIMBLE_VALLEY);
-            if (valley == null) return;
-            int after = valley.GetSlotCount(0);
-            int delta = after - __state;
-            if (delta <= 0) return;
-            active.SendValleyPlortCollected(delta, after);
-        }
-
-        internal void SendValleyPlortCollected(int delta, int hostTotal)
-        {
-            if (hostTotal < 0 || hostTotal > 250 || transport == null || !transport.IsListening) return;
-            lastSyncedHostValleyPlorts = hostTotal;
-            byte clampedDelta = (byte)Math.Max(0, Math.Min(Math.Abs(delta), 250));
-            byte[] payload = EncodeValleyFrame(ValleyOpPlortCollected, "plort", clampedDelta, false, (double)hostTotal, 0f);
+            if (peer == 0 || transport == null || !transport.IsListening) return;
+            byte count = GetGuestValleyPlortCount(peer);
+            uint rev;
+            guestValleyPlortRev.TryGetValue(peer, out rev);
+            rev++;
+            guestValleyPlortRev[peer] = rev;
+            // Dedicated ValleyOpPersonalPlort (0..250) — never shares WorldMessage.Inventory (cap 100)
+            // so ordinary bag items are never relaxed and late packets arriving in HOME cannot leak into DEFAULT.
+            byte[] payload = EncodeValleyFrame(ValleyOpPersonalPlort, "plort", count, actorId != 0, (double)actorId, 0f);
             if (payload == null) return;
             byte[] bytes = new CoopFrame
             {
                 Action = CoopAction.ValleyState,
                 Session = session,
                 Region = lastRegion,
-                Sequence = ++valleySeqSent,
+                Sequence = rev,
                 Data = payload
             }.Encode();
-            foreach (var peer in avatars)
+            transport.SendWorldSyncTo(peer, bytes);
+        }
+
+        internal static bool TryHostGuestClaimQuicksilver(RemoteAvatar requester, long actorId, Identifiable.Id id, out bool handled)
+        {
+            handled = false;
+            if (id != Identifiable.Id.QUICKSILVER_PLORT || !IsHostingSession || active == null || requester == null)
+                return false;
+            ulong peerId = 0;
+            foreach (var kv in active.avatars)
+                if (kv.Value == requester) { peerId = kv.Key; break; }
+            if (peerId == 0) return false;
+            handled = true;
+            if (active.GetGuestValleyPlortCount(peerId) >= 250) return false;
+            if (!active.TryClaimQuicksilverActor(actorId)) return false;
+            byte cur = active.GetGuestValleyPlortCount(peerId);
+            active.guestValleyPlorts[peerId] = (byte)Math.Min(250, cur + 1);
+            active.CommitGuestValleyPlortsCache();
+            active.SendGuestValleyPlortSync(peerId, actorId);
+            return true;
+        }
+
+        private static bool BeforeQuicksilverCollectorUpdate(QuicksilverPlortCollector __instance, out int __state)
+        {
+            __state = -1;
+            if (GuestVacuumActive) return false;
+            if (!IsHostingSession || active == null || __instance == null || SceneContext.Instance == null || SceneContext.Instance.PlayerState == null)
+                return true;
+
+            // Only intercept when vanilla timer actually expires!
+            TimeDirector td = QuicksilverCollectorTimeDirField == null ? null : QuicksilverCollectorTimeDirField.GetValue(__instance) as TimeDirector;
+            if (td == null || QuicksilverCollectorTimerField == null) return true;
+            double timer = (double)QuicksilverCollectorTimerField.GetValue(__instance);
+            if (!td.HasReached(timer)) return true;
+
+            long actorId = Identifiable.GetActorId(__instance.gameObject);
+            if (actorId != 0 && !active.TryClaimQuicksilverActor(actorId))
             {
-                if (!bags.ContainsKey(peer.Key) || !GuestSpawns.Present(peer.Value, Time.realtimeSinceStartup)) continue;
-                transport.SendWorldSyncTo(peer.Key, bytes);
+                // Already claimed by a player vac/collector: remove duplicate silently.
+                Destroyer.DestroyActor(__instance.gameObject, "SRMP duplicate quicksilver");
+                return false;
             }
+
+            Vector3 plortPos = __instance.transform.position;
+            SceneContext scene = SceneContext.Instance;
+            Ammo hostValley = scene.PlayerState.GetAmmo(PlayerState.AmmoMode.NIMBLE_VALLEY);
+            ulong winnerPeer = 0; // 0 == host
+            float bestDistSq = float.MaxValue;
+            bool hasCandidate = false;
+
+            if (scene.Player != null && hostValley != null && hostValley.GetSlotCount(0) < 250)
+            {
+                bestDistSq = (scene.Player.transform.position - plortPos).sqrMagnitude;
+                winnerPeer = 0;
+                hasCandidate = true;
+            }
+            foreach (var kv in active.avatars)
+            {
+                if (!active.bags.ContainsKey(kv.Key)) continue;
+                RemoteAvatar av = kv.Value;
+                if (av == null || !av.Here || av.Region != (byte)RegionRegistry.RegionSetId.VALLEY) continue;
+                if (active.GetGuestValleyPlortCount(kv.Key) >= 250) continue;
+                float dSq = (av.Position - plortPos).sqrMagnitude;
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    winnerPeer = kv.Key;
+                    hasCandidate = true;
+                }
+            }
+            if (!hasCandidate)
+            {
+                if (actorId != 0) active.claimedQuicksilverActors.Remove(actorId);
+                return true;
+            }
+            if (winnerPeer != 0)
+            {
+                byte cur = active.GetGuestValleyPlortCount(winnerPeer);
+                active.guestValleyPlorts[winnerPeer] = (byte)Math.Min(250, cur + 1);
+                active.CommitGuestValleyPlortsCache();
+                active.SendGuestValleyPlortSync(winnerPeer, 0);
+                if (__instance.destroyFX != null)
+                    SRBehaviour.SpawnAndPlayFX(__instance.destroyFX, plortPos, Quaternion.identity);
+                if (__instance.onCollectionCue != null && !Application.isBatchMode)
+                    SECTR_AudioSystem.Play(__instance.onCollectionCue, plortPos, false);
+                Destroyer.DestroyActor(__instance.gameObject, "SRMP guest auto-collect quicksilver");
+                return false;
+            }
+            // Winner is host: let vanilla collector add to host's own NIMBLE_VALLEY slot 0 (no broadcast overwrite!).
+            if (hostValley != null) __state = hostValley.GetSlotCount(0);
+            return true;
+        }
+
+        private static void AfterHostQuicksilverCollector(int __state)
+        {
+            // Z35: Host's collected quicksilver stays strictly in host's own slot 0; never overwrite guests.
+        }
+
+        internal bool ReleaseGuestValleyPlort(SceneContext scene, ulong sender, RemoteAvatar requester, WorldFrame request, GuestBag tempBag)
+        {
+            if (scene == null || scene.PlayerState == null || requester == null || tempBag == null) return false;
+            if (!IsPeerInTempAmmo(sender) || lastRegion != (int)RegionRegistry.RegionSetId.VALLEY) return false;
+            if ((Identifiable.Id)request.Species != Identifiable.Id.QUICKSILVER_PLORT) return false;
+            byte owned = GetGuestValleyPlortCount(sender);
+            if (owned == 0) return false;
+            if (!tempBag.TryAcceptReleaseSequence(request.Sequence)) return false;
+            Vector3 direction = new Vector3(request.X, request.Y, request.Z).normalized;
+            Vector3 from = requester.Position + Vector3.up * 1.55f;
+            float clearance = 1.15f;
+            foreach (var hit in Physics.RaycastAll(from, direction, clearance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.transform.GetComponentInParent<RemoteBody>() != null) continue;
+                if (hit.distance < .45f) return false;
+                clearance = Mathf.Min(clearance, hit.distance - .32f);
+            }
+            Vector3 point = from + direction * clearance;
+            var prefab = GameContext.Instance.LookupDirector.GetPrefab(Identifiable.Id.QUICKSILVER_PLORT);
+            if (prefab == null || prefab.GetComponent<Rigidbody>() == null) return false;
+            var actor = SRBehaviour.InstantiateActor(prefab, RegionRegistry.RegionSetId.VALLEY, point, Quaternion.identity);
+            if (actor == null) return false;
+            if (!AllowDupe)
+            {
+                // Z35: Deduct strictly from THIS guest's personal ledger, never from host slot 0!
+                guestValleyPlorts[sender] = (byte)(owned - 1);
+                CommitGuestValleyPlortsCache();
+                SendGuestValleyPlortSync(sender);
+            }
+            var vacuumable = actor.GetComponent<Vacuumable>();
+            if (vacuumable != null)
+            {
+                var shot = actor.AddComponent<GuestTutorialShot>();
+                shot.Shooter = sender;
+                shot.Session = request.Session;
+                vacuumable.Launch(Vacuumable.LaunchSource.PLAYER);
+            }
+            float speed = 18f;
+            var hostVac = scene.Player == null ? null : scene.Player.GetComponentInChildren<WeaponVacuum>();
+            if (hostVac != null && hostVac.ejectSpeed > 1f) speed = hostVac.ejectSpeed;
+            actor.GetComponent<Rigidbody>().velocity = direction * speed;
+            return true;
+        }
+
+        internal void SendValleyPlortCollected(int delta, int hostTotal)
+        {
+            // Z35: Whole-slot host->guest overwrite disabled; kept as no-op for source compatibility.
         }
 
         internal void SyncHostValleyPlortLedger(SceneContext scene, bool force)
         {
-            if (scene == null || scene.PlayerState == null || transport == null || !transport.IsListening) return;
-            Ammo valley = scene.PlayerState.GetAmmo(PlayerState.AmmoMode.NIMBLE_VALLEY);
-            if (valley == null) return;
-            int current = valley.GetSlotCount(0);
-            if (force || current != lastSyncedHostValleyPlorts)
-                SendValleyPlortCollected(current - Math.Max(0, lastSyncedHostValleyPlorts), current);
+            // Z35: Per-player ownership; each guest receives only their own ledger on Ready/region entry.
         }
 
         internal bool ReceiveValleyAction(SceneContext scene, ulong sender, CoopFrame f)
@@ -392,6 +641,29 @@ namespace SlimeRancherMultiplayer
                 }
                 if (matchedPad == null || matchedCount <= 0)
                 {
+                    float bestDist = float.MaxValue;
+                    string bestWhy = "no-pad";
+                    for (int i = 0; i < pads.Length; i++)
+                    {
+                        QuicksilverAmmoReplacer p = pads[i];
+                        if (p == null) continue;
+                        float d = Vector3.Distance(p.transform.position, peer.Position);
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            if (p.generator == null) bestWhy = "no-gen";
+                            else if (p.generator.GetState() != QuicksilverEnergyGenerator.State.ACTIVE) bestWhy = "gen=" + p.generator.GetState();
+                            else if (d * d > ValleyPadMaxDistSq) bestWhy = "dist=" + d.ToString("F1");
+                            else
+                            {
+                                double rAt;
+                                if (lastValleyReplacerUntil.TryGetValue(p.GetInstanceID(), out rAt) && worldNow < rAt) bestWhy = "cooldown";
+                                else bestWhy = "ammo-mismatch";
+                            }
+                        }
+                    }
+                    Debug.Log("[SRMP VALLEY] REJECT ammo=" + ammoId + " req=" + requestedCount + " peerPos=" + peer.Position.ToString("F1") +
+                        " pads=" + pads.Length + " bestDist=" + (bestDist < float.MaxValue ? bestDist.ToString("F1") : "inf") + " why=" + bestWhy);
                     // Reconcile guest back to host's authoritative tempBag so guest UI never shows phantom ammo.
                     GuestBag rejectBag = GetActiveBagForPlayer(sender);
                     if (rejectBag != null && transport != null && transport.IsListening)
@@ -492,9 +764,7 @@ namespace SlimeRancherMultiplayer
 
         internal bool ReceiveValleyState(SceneContext scene, CoopFrame f)
         {
-            if (scene == null || f.Session != session || f.Region != (int)scene.RegionRegistry.GetCurrentRegionSetId())
-                return false;
-            if (valleySeqSeen && !WorldFrame.IsNewer(f.Sequence, valleySeqRecv)) return false;
+            if (scene == null || f.Session != session) return false;
 
             byte op, state;
             string genId;
@@ -503,28 +773,46 @@ namespace SlimeRancherMultiplayer
             float countdownMinutes;
             if (!TryDecodeValleyFrame(f.Data, out op, out genId, out state, out hasTimer, out timer, out countdownMinutes))
                 return false;
-            if (op == ValleyOpPlortCollected)
+
+            // Z35: Personal QUICKSILVER_PLORT update uses its own independent monotonic sequence
+            // and ALWAYS writes strictly to NIMBLE_VALLEY slot 0 (cap 250), even if a late packet
+            // arrives after returning to HOME — never touching the DEFAULT ranch bag!
+            if (op == ValleyOpPersonalPlort)
             {
-                int hostTotal = (int)Math.Round(timer);
-                if (hostTotal < 0 || hostTotal > 250 || scene.PlayerState == null) return false;
+                if (scene.PlayerState == null) return false;
+                if (guestValleyPlortRevisionRecv != 0 && !WorldFrame.IsNewer(f.Sequence, guestValleyPlortRevisionRecv))
+                    return false;
+                guestValleyPlortRevisionRecv = f.Sequence;
                 Ammo valleyAmmo = scene.PlayerState.GetAmmo(PlayerState.AmmoMode.NIMBLE_VALLEY);
                 if (valleyAmmo == null) return false;
-                valleySeqRecv = f.Sequence;
-                valleySeqSeen = true;
-                int before = valleyAmmo.GetSlotCount(0);
-                // Bidirectional idempotent sync to host's authoritative NIMBLE_VALLEY slot 0 count:
-                // handles both collection (up) and delivery/consumption/exit (down), never duplicates, never touches DEFAULT.
-                if (before > hostTotal)
-                    valleyAmmo.Decrement(Identifiable.Id.QUICKSILVER_PLORT, before - hostTotal);
-                while (valleyAmmo.GetSlotCount(0) < hostTotal)
-                {
+                int target = state;
+                int cur = valleyAmmo.GetSlotCount(0);
+                if (cur > target) valleyAmmo.Decrement(Identifiable.Id.QUICKSILVER_PLORT, cur - target);
+                while (valleyAmmo.GetSlotCount(0) < target)
                     if (!valleyAmmo.MaybeAddToSlot(Identifiable.Id.QUICKSILVER_PLORT, null)) break;
+                if (hasTimer && timer != 0.0 && scene.RegionRegistry != null &&
+                    scene.RegionRegistry.GetCurrentRegionSetId() == RegionRegistry.RegionSetId.VALLEY)
+                {
+                    long actorId = (long)Math.Round(timer);
+                    ApplyGuestCapture(entities, scene, new WorldFrame
+                    {
+                        Kind = WorldMessage.Inventory,
+                        Session = f.Session,
+                        Species = (short)Identifiable.Id.QUICKSILVER_PLORT,
+                        Count = state,
+                        Actor = actorId
+                    });
                 }
-                int afterSlot0 = valleyAmmo.GetSlotCount(0);
-                if (before != afterSlot0)
-                    Debug.Log("[SRMP VALLEY] guest synced QUICKSILVER_PLORT slot0 " + before + "->" + afterSlot0 +
-                        " (hostTotal=" + hostTotal + ")");
-                return afterSlot0 == hostTotal;
+                return valleyAmmo.GetSlotCount(0) == target;
+            }
+
+            if (f.Region != (int)scene.RegionRegistry.GetCurrentRegionSetId())
+                return false;
+            if (valleySeqSeen && !WorldFrame.IsNewer(f.Sequence, valleySeqRecv)) return false;
+            if (op == ValleyOpPlortCollected)
+            {
+                // Z35: Reject legacy shared whole-slot overwrite so host count never overwrites guest personal plorts.
+                return false;
             }
             if (op != ValleyOpState) return false;
 

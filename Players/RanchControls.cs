@@ -157,8 +157,18 @@ namespace SlimeRancherMultiplayer
         }
         internal static bool GuestVacHeld
         {
+#if SRMP_PAIR_TEST
+            get
+            {
+                return !InputBlocked && (GuestLocked || ((MultiplayerProfile.SmokeInput.HasValue
+                    ? MultiplayerProfile.SmokeInput.Value
+                    : SRInput.Actions.vac.IsPressed) &&
+                    (guestSession == null || !guestSession.releaseUntilUp)));
+            }
+#else
             get { return !InputBlocked && (GuestLocked || (SRInput.Actions.vac.IsPressed &&
                 (guestSession == null || !guestSession.releaseUntilUp))); }
+#endif
         }
     }
 }

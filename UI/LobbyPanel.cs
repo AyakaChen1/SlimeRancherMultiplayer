@@ -93,7 +93,7 @@ namespace SlimeRancherMultiplayer
             localPreview = previewPath != null && Array.IndexOf(args,"-srmp-local-preview") >= 0;
 #if SRMP_PAIR_TEST
             // Run two isolated headless players without stepping through screenshot mode.
-            if (worldSmoke && Application.isBatchMode && Array.IndexOf(args, "-srmp-pair") >= 0)
+            if (worldSmoke && Application.isBatchMode && (Array.IndexOf(args, "-srmp-pair") >= 0 || Array.IndexOf(args, "-srmp-26c-tarr") >= 0 || Array.IndexOf(args, "-srmp-28-visual") >= 0 || Array.IndexOf(args, "-srmp-28b-render") >= 0))
                 localPreview = true;
 #endif
             stressTest=localPreview && Array.IndexOf(args,"-srmp-load-test")>=0;
@@ -102,7 +102,56 @@ namespace SlimeRancherMultiplayer
                 Application.runInBackground = true;
                 bool valleyFullSmoke = Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-24c-valley-full-pair") >= 0 ||
                                        Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-24d-valley-pair") >= 0 ||
-                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-24e-valley-collector-pair") >= 0;
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-24e-valley-collector-pair") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-25d-wilds-pickup-pair") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-26-grotto-pair") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-26b-grotto-reload") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-26c-tarr") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-26e-transform-pair") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-27-crop-pair") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-27c-phase-pair") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-27d-ruins-exchange-pair") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-28-visual") >= 0 ||
+                                       Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-28b-render") >= 0
+#if SRMP_PAIR_TEST
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-29-vacuum-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-29b-vacuum-chain") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-31-mochi-delivery-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-31b-mochi-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-32-ruins-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-32a-gate-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-32b-slot-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-34-market-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-35-v05-speed-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-36-valley-real") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-36b-valley-same") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-36c-valley-full") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-37-z35-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-37c-z35-strict") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-38-silo-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-39-fx-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-40-tarr-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-41-gordo-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-42-settings-probe") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-43-z35-reconnect") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-45-v05-p31") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-46-z35-save") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-47-options-ui") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-48-v05-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-50-z11-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-51-qs-pull") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-52-slot2-pair") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-53-death-iso") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-53d-crossproc") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-53f-boundary") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-54-sweep") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-54b-sweep") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-54c-latency") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-54d-trace") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-55-fx") >= 0
+                                       || Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-56-valley-run") >= 0
+#endif
+                                       ;
                 smokeDeadline = Time.realtimeSinceStartup + (valleyFullSmoke ? 340 : (worldSmoke ? 85 : 30));
             }
         }
@@ -518,6 +567,251 @@ namespace SlimeRancherMultiplayer
                 if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-24f-valley-delivery-pair") >= 0)
                 {
                     if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley24fDeliveryPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-25-wilds-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeWilds25Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-25b-wilds-mudball-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeWilds25bPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-25c-wilds-crack-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeWilds25cCrackPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-25d-wilds-pickup-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeWilds25dPickupPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-26-grotto-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeGrotto26Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-26b-grotto-reload") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeGrotto26bReloadPair(scene)); }
+                    return;
+                }
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-26c-tarr") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeTarr26c(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-26e-transform-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeTransform26ePair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-27-crop-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeCrop27Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-27c-phase-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeWildPhase27cPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-27d-ruins-exchange-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeRuinsExchange27dPair(scene)); }
+                    return;
+                }
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-28-visual") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVisual28(scene)); }
+                    return;
+                }
+                if (Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-28b-render") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVisual28b(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-29-vacuum-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVacuum29Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-29b-vacuum-chain") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVacuum29bGuestChain(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-31-mochi-delivery-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley31MochiDeliveryPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-31b-mochi-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley31bReworkPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-32-ruins-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeRuins32Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-32a-gate-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeRuins32aGatePair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-32b-slot-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeRuins32bSlotPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-34-market-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeMarket34Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-35-v05-speed-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeMarket35VacSpeedPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-36-valley-real") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley36RealPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-36b-valley-same") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley36bSameTrackPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-36c-valley-full") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley36cFullLoopPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-37-z35-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley37Z35Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-37c-z35-strict") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley37cStrictZ35Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-38-silo-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeSilo38V40Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-39-fx-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeFx39BoomRadPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-40-tarr-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeTarr40MusicFxPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-41-gordo-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeGordo41BurstPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-42-settings-probe") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeProfile42Settings(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-43-z35-reconnect") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley43ReconnectPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-45-v05-p31") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeFinal45V05P31Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-46-z35-save") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley46ColdSave(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-47-options-ui") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeOptions47RealUi(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-48-v05-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeMarket48V05Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-50-z11-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley50Z11Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-51-qs-pull") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley51QsPullPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-52-slot2-pair") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley52Slot2Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-53-death-iso") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley53DeathIsoPair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-53d-crossproc") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley53dCrossProc(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-53f-boundary") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley53fBoundary(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-54-sweep") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVacuum54Sweep(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-54b-sweep") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVacuum54bSweep(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-54c-latency") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVacuum54cLatency(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-54d-trace") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeVacuum54dTrace(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-55-fx") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeEffects55Pair(scene)); }
+                    return;
+                }
+                if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-56-valley-run") >= 0)
+                {
+                    if (!spawnProbeStarted) { spawnProbeStarted = true; StartCoroutine(ProbeValley56FullRunPair(scene)); }
                     return;
                 }
                 if (localPreview && Array.IndexOf(Environment.GetCommandLineArgs(), "-srmp-e2e-extractor") >= 0)
